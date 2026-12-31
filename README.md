@@ -106,3 +106,5 @@ L'API déployée est celle du Devoir 3 : routes `/users`, `/models`, `/evaluatio
 ./mvnw spring-boot:run      # base H2 en mémoire, http://localhost:8080
 ./mvnw test
 ```
+
+<!-- demo Devoir 4 : push de documentation seule -->
