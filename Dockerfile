@@ -12,7 +12,7 @@ COPY src ./src
 RUN mvn -B -q -DskipTests package
 
 # ---------- 2. Execution : image legere avec seulement le JRE et le jar ----------
-FROM eclipse-temurin:17-jre
+FROM eclipse-temurin:25-jre
 # Commit d'origine, passe par le pipeline (--build-arg GIT_SHA=...) et affiche sur GET /
 ARG GIT_SHA=dev
 ENV APP_VERSION=${GIT_SHA} \
