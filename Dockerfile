@@ -2,7 +2,7 @@
 # Construction en deux etapes : un JDK + Maven pour compiler, puis un simple JRE pour executer.
 
 # ---------- 1. Build : compile le projet et produit le jar ----------
-FROM maven:3.9-eclipse-temurin-17 AS build
+FROM maven:3.10.2-eclipse-temurin-27 AS build
 WORKDIR /build
 # Les dependances d'abord : cette couche reste en cache tant que pom.xml ne change pas
 COPY pom.xml .
