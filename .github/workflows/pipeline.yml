@@ -133,6 +133,8 @@ jobs:
     env:
       BASE: ${{ needs.rules.outputs.base }}
       HEAD: ${{ needs.rules.outputs.head }}
+      # outils installes dans le conteneur (/opt) : le dossier personnel monte par le runner est en noexec
+      PRE_COMMIT_HOME: /opt/pre-commit
     steps:
       - uses: actions/checkout@v7
         with:
@@ -141,20 +143,21 @@ jobs:
         uses: actions/cache@v6
         with:
           path: |
-            ~/.cache/pre-commit
-            ~/.local/bin/gitleaks
-          key: hygiene-${{ hashFiles('.pre-commit-config.yaml') }}
+            /opt/pre-commit
+            /opt/venv-pc
+            /opt/bin/gitleaks
+          key: hygiene-v2-${{ hashFiles('.pre-commit-config.yaml') }}
       - name: Installer pre-commit et gitleaks
         run: |
-          python3 -m venv ~/.venv-pc && ~/.venv-pc/bin/pip install -q pre-commit
-          mkdir -p ~/.local/bin
-          if [ ! -x ~/.local/bin/gitleaks ]; then
+          [ -x /opt/venv-pc/bin/pre-commit ] || { python3 -m venv /opt/venv-pc && /opt/venv-pc/bin/pip install -q pre-commit; }
+          mkdir -p /opt/bin
+          if [ ! -x /opt/bin/gitleaks ]; then
             cd /tmp && base=https://github.com/gitleaks/gitleaks/releases/download/v8.30.1
             curl -sSfLO $base/gitleaks_8.30.1_linux_x64.tar.gz && curl -sSfLO $base/gitleaks_8.30.1_checksums.txt
             grep " gitleaks_8.30.1_linux_x64.tar.gz$" gitleaks_8.30.1_checksums.txt | sha256sum -c -
-            tar -xzf gitleaks_8.30.1_linux_x64.tar.gz -C ~/.local/bin gitleaks
+            tar -xzf gitleaks_8.30.1_linux_x64.tar.gz -C /opt/bin gitleaks
           fi
-          echo "$HOME/.venv-pc/bin" >> "$GITHUB_PATH"; echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "/opt/venv-pc/bin" >> "$GITHUB_PATH"; echo "/opt/bin" >> "$GITHUB_PATH"
       - name: Verifier les commits ${{ needs.rules.outputs.base }}..${{ needs.rules.outputs.head }}
         id: check
         run: |
@@ -228,12 +231,12 @@ jobs:
       - name: Cache Semgrep
         uses: actions/cache@v6
         with:
-          path: ~/.venv-semgrep
-          key: semgrep-1.190.0
+          path: /opt/venv-semgrep
+          key: semgrep-v2-1.190.0   # gitleaks:allow (cle de cache, pas un secret)
       - name: Installer Semgrep
         run: |
-          [ -x ~/.venv-semgrep/bin/semgrep ] || { python3 -m venv ~/.venv-semgrep && ~/.venv-semgrep/bin/pip install -q semgrep==1.190.0; }
-          echo "$HOME/.venv-semgrep/bin" >> "$GITHUB_PATH"
+          [ -x /opt/venv-semgrep/bin/semgrep ] || { python3 -m venv /opt/venv-semgrep && /opt/venv-semgrep/bin/pip install -q semgrep==1.190.0; }
+          echo "/opt/venv-semgrep/bin" >> "$GITHUB_PATH"
       - name: Analyser le code source (sans executer l'application)
         run: |
           mkdir -p reports
