@@ -42,6 +42,11 @@ permissions:
 env:
   IMAGE: ghcr.io/mouad-erraji-211/devoir_4_devsecops
 
+# Les jobs tournent dans des conteneurs : sans cette ligne, GitHub utiliserait "sh" et non bash
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # ------------------------------------------------------------------
   # 1b. REGLES AVANCEES : decide quels jobs lancer selon l'evenement,

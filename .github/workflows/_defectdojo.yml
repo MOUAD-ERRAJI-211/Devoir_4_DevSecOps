@@ -13,6 +13,11 @@ on:
       DEFECTDOJO_TOKEN:
         required: true
 
+# Les jobs tournent dans des conteneurs : sans cette ligne, GitHub utiliserait "sh" et non bash
+defaults:
+  run:
+    shell: bash
+
 jobs:
   import:
     name: Import DefectDojo

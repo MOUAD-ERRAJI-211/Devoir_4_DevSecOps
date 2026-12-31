@@ -20,6 +20,11 @@ on:
       cache-hit:
         value: ${{ jobs.maven.outputs.cache-hit }}
 
+# Les jobs tournent dans des conteneurs : sans cette ligne, GitHub utiliserait "sh" et non bash
+defaults:
+  run:
+    shell: bash
+
 jobs:
   maven:
     name: Maven (${{ inputs.label }})

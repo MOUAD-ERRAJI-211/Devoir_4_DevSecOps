@@ -29,6 +29,11 @@ on:
 env:
   TRIVY_VERSION: "0.77.0"
 
+# Les jobs tournent dans des conteneurs : sans cette ligne, GitHub utiliserait "sh" et non bash
+defaults:
+  run:
+    shell: bash
+
 jobs:
   scan:
     name: ${{ inputs.name }}

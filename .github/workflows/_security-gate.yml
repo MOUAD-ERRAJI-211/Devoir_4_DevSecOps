@@ -21,6 +21,11 @@ on:
       passed:
         value: ${{ jobs.gate.outputs.passed }}
 
+# Les jobs tournent dans des conteneurs : sans cette ligne, GitHub utiliserait "sh" et non bash
+defaults:
+  run:
+    shell: bash
+
 jobs:
   gate:
     name: Seuil CVSS > ${{ inputs.threshold }} (${{ inputs.stage }})

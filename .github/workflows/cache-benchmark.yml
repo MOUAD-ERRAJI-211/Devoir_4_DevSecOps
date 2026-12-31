@@ -6,6 +6,11 @@ name: Cache benchmark
 on:
   workflow_dispatch:
 
+# Les jobs tournent dans des conteneurs : sans cette ligne, GitHub utiliserait "sh" et non bash
+defaults:
+  run:
+    shell: bash
+
 jobs:
   sans-cache:
     uses: ./.github/workflows/_maven-build.yml

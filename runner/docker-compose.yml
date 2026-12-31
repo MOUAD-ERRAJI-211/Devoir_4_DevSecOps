@@ -11,6 +11,15 @@
 name: gha-runner
 
 services:
+  # Les conteneurs des jobs recoivent le dossier "externals" du runner (Node.js des actions) monte en /__e.
+  # Le Docker de la machine doit donc le trouver au meme chemin : ce conteneur l'y copie a chaque demarrage.
+  externals:
+    image: myoung34/github-runner:ubuntu-noble
+    entrypoint: ["sh", "-c", "cp -a /actions-runner/externals/. /host-externals/"]
+    volumes:
+      - /actions-runner/externals:/host-externals
+    restart: "no"
+
   runner:
     image: myoung34/github-runner:ubuntu-noble
     environment:
@@ -23,10 +32,16 @@ services:
       # conserve l'inscription entre deux redemarrages (pas besoin d'un nouveau jeton)
       CONFIGURED_ACTIONS_RUNNER_FILES_DIR: /runner-config
       DISABLE_AUTO_UPDATE: "true"
+      # garde l'inscription quand le conteneur s'arrete (redemarrage de Docker Desktop ou du PC)
+      DISABLE_AUTOMATIC_DEREGISTRATION: "true"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /tmp/gha-runner:/tmp/gha-runner
+      - /actions-runner/externals:/actions-runner/externals
       - runner-config:/runner-config
+    depends_on:
+      externals:
+        condition: service_completed_successfully
     restart: unless-stopped
 
 volumes:
