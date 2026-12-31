@@ -37,6 +37,9 @@ public class TagQueries {
             throw new ApiException(ErrorCode.PARAMS_NOT_VALID, "detail.sort", sort, "name, -name, models, -models");
         }
         String where = q == null || q.isBlank() ? "" : " where lower(t) like :q escape '\\'";
+        // Faux positif SAST (Semgrep formatted-sql-string, Devoir 4) : "where" et "order" sont des constantes
+        // choisies dans une liste fermee (ORDERS) ; la saisie du client passe uniquement par le parametre :q.
+        // nosemgrep: java.lang.security.audit.formatted-sql-string.formatted-sql-string
         TypedQuery<Object[]> query = em.createQuery(
                 "select t, count(m) from MlModel m join m.tags t" + where + " group by t order by " + order,
                 Object[].class);

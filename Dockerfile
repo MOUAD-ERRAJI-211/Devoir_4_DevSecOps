@@ -12,7 +12,10 @@ COPY src ./src
 RUN mvn -B -q -DskipTests package
 
 # ---------- 2. Execution : image legere avec seulement le JRE et le jar ----------
-FROM eclipse-temurin:17-jre
+# Devoir 4 : base Alpine au lieu d'Ubuntu. Le scan Trivy de l'image Ubuntu (eclipse-temurin:17-jre)
+# trouvait 240 vulnerabilites de l'OS dont 165 au-dessus du seuil CVSS 5 ; la base Alpine n'en a aucune
+# et l'image passe de 705 Mo a 416 Mo. "apk upgrade" applique les correctifs publies depuis la base.
+FROM eclipse-temurin:17-jre-alpine
 # Commit d'origine, passe par le pipeline (--build-arg GIT_SHA=...) et affiche sur GET /
 ARG GIT_SHA=dev
 ENV APP_VERSION=${GIT_SHA} \
@@ -20,14 +23,18 @@ ENV APP_VERSION=${GIT_SHA} \
     JAVA_OPTS="-XX:MaxRAMPercentage=75"
 LABEL org.opencontainers.image.revision=${GIT_SHA}
 
+# hadolint ignore=DL3018
+RUN apk upgrade --no-cache \
+ && addgroup -S -g 1001 appuser \
+ && adduser -S -u 1001 -G appuser appuser
+
 WORKDIR /app
-# Utilisateur non-root
-RUN useradd --system --uid 1001 --create-home appuser
 COPY --from=build /build/target/ml-model-registry-*.jar app.jar
+# Utilisateur non-root
 USER appuser
 
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=40s --retries=5 \
-    CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080' || exit 1
+    CMD wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1
 
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
