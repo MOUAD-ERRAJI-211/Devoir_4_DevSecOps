@@ -1,0 +1,195 @@
+# Devoir 3 (bonus) : API GraphQL du registre de modeles ML.
+# Memes fonctionnalites que l'API REST (consultation, filtres, tri, pagination, creation, modification,
+# suppression) ; le client choisit exactement les champs qu'il veut (pas de sur-recuperation) et obtient
+# les ressources liees dans la meme requete (pas de sous-recuperation).
+# Point d'acces : POST /graphql (requetes et mutations), WebSocket /graphql (abonnements), GraphiQL : /graphiql
+
+type Query {
+    "Liste des utilisateurs (memes filtres, tri et pagination que GET /users)"
+    users(filter: UserFilter, sort: String, page: Int = 0, limit: Int = 20): UserPage!
+    user(id: ID!): User
+    "Liste des modeles (memes filtres, tri et pagination que GET /models)"
+    models(filter: ModelFilter, sort: String, page: Int = 0, limit: Int = 20): ModelPage!
+    model(id: ID!): Model
+    "Liste des evaluations (memes filtres, tri et pagination que GET /evaluations)"
+    evaluations(filter: EvaluationFilter, sort: String, page: Int = 0, limit: Int = 20): EvaluationPage!
+    evaluation(id: ID!): Evaluation
+    "Tags avec le nombre de modeles de chacun"
+    tags(q: String): [Tag!]!
+}
+
+type Mutation {
+    createUser(input: UserInput!): User!
+    "Seuls les champs envoyes sont modifies ; email ne peut pas etre modifie"
+    updateUser(id: ID!, input: UserPatch!): User!
+    "Supprime l'utilisateur, ses modeles et ses evaluations ; renvoie l'id supprime"
+    deleteUser(id: ID!): ID!
+    createModel(input: ModelInput!): Model!
+    "owner ne peut pas etre modifie"
+    updateModel(id: ID!, input: ModelPatch!): Model!
+    deleteModel(id: ID!): ID!
+    createEvaluation(input: EvaluationInput!): Evaluation!
+    deleteEvaluation(id: ID!): ID!
+}
+
+type Subscription {
+    "Recoit chaque nouveau modele publie (par GraphQL ou par l'API REST), filtre optionnel par framework"
+    modelPublished(framework: String): Model!
+    "Recoit chaque nouvelle evaluation, filtre optionnel par modele"
+    evaluationAdded(modelId: ID): Evaluation!
+}
+
+type User {
+    id: ID!
+    title: String
+    firstName: String!
+    lastName: String!
+    email: String
+    organization: String
+    dateOfBirth: String
+    registerDate: String
+    phone: String
+    picture: String
+    location: Location
+    "Modeles publies par l'utilisateur"
+    models(limit: Int = 20): [Model!]!
+    "Evaluations publiees par l'utilisateur"
+    evaluations(limit: Int = 20): [Evaluation!]!
+}
+
+type Location {
+    street: String
+    city: String
+    state: String
+    country: String
+    timezone: String
+}
+
+type Model {
+    id: ID!
+    name: String!
+    description: String
+    framework: String!
+    version: String!
+    artifactUrl: String
+    downloads: Int!
+    tags: [String!]!
+    publishDate: String
+    "Proprietaire complet (charge par lot pour toute la page : pas de requete N+1)"
+    owner: User!
+    "Evaluations du modele, filtre optionnel par metrique"
+    evaluations(metric: String, limit: Int = 20): [Evaluation!]!
+    "Meilleure valeur obtenue pour une metrique (la plus haute ; la plus basse pour rmse et mae)"
+    bestScore(metric: String!): Float
+}
+
+type Evaluation {
+    id: ID!
+    metric: String!
+    value: Float!
+    datasetName: String
+    comment: String
+    publishDate: String
+    author: User!
+    model: Model!
+}
+
+type Tag {
+    name: String!
+    models: Int!
+}
+
+type UserPage { data: [User!]!, total: Int!, page: Int!, limit: Int! }
+type ModelPage { data: [Model!]!, total: Int!, page: Int!, limit: Int! }
+type EvaluationPage { data: [Evaluation!]!, total: Int!, page: Int!, limit: Int! }
+
+input UserFilter {
+    q: String
+    title: String
+    organization: String
+    country: String
+}
+
+input ModelFilter {
+    q: String
+    framework: String
+    tag: String
+    owner: ID
+    minDownloads: Int
+    maxDownloads: Int
+    metric: String
+    minScore: Float
+    maxScore: Float
+}
+
+input EvaluationFilter {
+    q: String
+    metric: String
+    minValue: Float
+    maxValue: Float
+    dataset: String
+    author: ID
+    model: ID
+}
+
+input LocationInput {
+    street: String
+    city: String
+    state: String
+    country: String
+    timezone: String
+}
+
+input UserInput {
+    title: String
+    firstName: String!
+    lastName: String!
+    email: String!
+    organization: String
+    "Date ISO 8601, ex. 1999-11-02"
+    dateOfBirth: String
+    phone: String
+    picture: String
+    location: LocationInput
+}
+
+input UserPatch {
+    title: String
+    firstName: String
+    lastName: String
+    organization: String
+    dateOfBirth: String
+    phone: String
+    picture: String
+    location: LocationInput
+}
+
+input ModelInput {
+    name: String!
+    description: String
+    framework: String!
+    version: String!
+    artifactUrl: String
+    downloads: Int
+    tags: [String!]
+    owner: ID!
+}
+
+input ModelPatch {
+    name: String
+    description: String
+    framework: String
+    version: String
+    artifactUrl: String
+    downloads: Int
+    tags: [String!]
+}
+
+input EvaluationInput {
+    metric: String!
+    value: Float!
+    datasetName: String
+    comment: String
+    author: ID!
+    model: ID!
+}

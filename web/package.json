@@ -1,0 +1,19 @@
+{
+  "name": "ml-registry-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Devoir 3 (bonus) : application web Vue 3 qui consomme l'API REST v2 (HATEOAS, i18n, CORS)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4173"
+  },
+  "dependencies": {
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.0",
+    "vite": "^7.0.0"
+  }
+}

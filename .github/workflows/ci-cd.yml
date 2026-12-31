@@ -1,0 +1,176 @@
+name: CI/CD
+
+# Le pipeline se declenche automatiquement a chaque push sur la branche principale
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Un seul deploiement a la fois : un nouveau push attend la fin du precedent
+concurrency:
+  group: ci-cd-main
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}   # ghcr.io/<owner>/<repo>, mis en minuscules plus bas
+
+jobs:
+  # ---------------------------------------------------------------
+  # 1. BUILD : installe les dependances, compile et teste l'application.
+  #    Si une etape echoue (compilation ou test), le job echoue et les
+  #    jobs suivants (needs: build) ne sont pas executes.
+  # ---------------------------------------------------------------
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v7
+
+      - name: Installer Java 17 (Temurin) avec cache Maven
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Compiler, tester et construire le jar
+        run: ./mvnw -B verify
+
+      - name: Conserver le jar et les rapports de tests
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-output
+          path: |
+            target/*.jar
+            target/surefire-reports/
+          retention-days: 7
+
+  # ---------------------------------------------------------------
+  # 2. PACKAGING : construit l'image Docker et la publie sur
+  #    GitHub Container Registry (ghcr.io).
+  #    Authentification avec le GITHUB_TOKEN fourni par GitHub Actions :
+  #    aucun mot de passe dans le depot.
+  # ---------------------------------------------------------------
+  package:
+    name: Packaging
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.image.outputs.ref }}
+    steps:
+      - name: Recuperer le code
+        uses: actions/checkout@v7
+
+      - name: Preparer Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Connexion a GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Tags : sha-<7 premiers caracteres du commit>, sha complet, latest
+      - name: Calculer les tags et labels de l'image
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=sha,prefix=sha-,format=short
+            type=sha,prefix=,format=long
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Construire et pousser l'image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Referencer l'image publiee
+        id: image
+        run: |
+          IMAGE="${REGISTRY}/${IMAGE_NAME,,}:${GITHUB_SHA}"
+          echo "ref=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "### Image publiee" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`${IMAGE}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------
+  # 3. DEPLOIEMENT : sur un runner auto-heberge (le PC du binome, avec
+  #    Docker Desktop). L'image publiee a l'etape 2 est recuperee depuis
+  #    ghcr.io et lancee avec sa base PostgreSQL par Docker Compose.
+  #    Le mot de passe de la base vient du secret POSTGRES_PASSWORD.
+  # ---------------------------------------------------------------
+  deploy:
+    name: Deploiement
+    needs: package
+    runs-on: [self-hosted, windows, docker]
+    permissions:
+      contents: read
+      packages: read
+    env:
+      API_IMAGE: ${{ needs.package.outputs.image }}
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Recuperer le fichier docker-compose.yml
+        uses: actions/checkout@v7
+
+      - name: Connexion a GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+          logout: true
+
+      - name: Telecharger l'image publiee
+        run: |
+          Write-Host "Image a deployer : $env:API_IMAGE"
+          docker compose pull api
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Lancer l'API et PostgreSQL (Docker Compose)
+        run: |
+          docker compose up -d --remove-orphans --wait --wait-timeout 180
+          if ($LASTEXITCODE -ne 0) { docker compose logs api; exit 1 }
+          docker compose ps
+
+      - name: Verifier que l'API deployee repond
+        run: |
+          $ok = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            try {
+              $r = Invoke-RestMethod -Uri "http://localhost:8090/" -TimeoutSec 5
+              Write-Host ($r | ConvertTo-Json -Compress)
+              if ($r.version -eq "${{ github.sha }}") { $ok = $true; break }
+            } catch { }
+            Start-Sleep -Seconds 3
+          }
+          if (-not $ok) { Write-Error "L'API ne repond pas avec la version ${{ github.sha }}"; exit 1 }
+          Write-Host "API deployee : commit ${{ github.sha }}"
+          "### Deploiement`n``$env:API_IMAGE`` repond sur http://localhost:8090/" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+
+      - name: Nettoyer les anciennes images
+        if: success()
+        run: |
+          # garde uniquement l'image deployee : les versions precedentes restent dans ghcr.io
+          $repo = $env:API_IMAGE.Split(':')[0]
+          docker image ls $repo --format "{{.Repository}}:{{.Tag}}" |
+            Where-Object { $_ -ne $env:API_IMAGE } |
+            ForEach-Object { docker image rm $_ }
+          docker image prune -f

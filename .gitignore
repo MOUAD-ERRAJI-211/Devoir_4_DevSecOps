@@ -1,0 +1,17 @@
+target/
+*.iml
+.idea/
+.vscode/
+*.log
+.env
+.env.*
+!.env.example
+.mvn/wrapper/maven-wrapper.jar
+# ancien rapport (version Python/FastAPI), conserve en local
+report/
+
+# Devoir 3 : dependances Node (reinstallees par npm install)
+node_modules/
+web/dist/
+web/.vite/
+__pycache__/

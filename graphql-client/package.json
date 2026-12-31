@@ -1,0 +1,15 @@
+{
+  "name": "ml-registry-graphql-client",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Devoir 3 (bonus) : client GraphQL (requetes, mutations, abonnements) et demonstration de la sur- et sous-recuperation REST",
+  "type": "module",
+  "scripts": {
+    "demo": "node client.mjs",
+    "fetching": "node fetching-demo.mjs"
+  },
+  "dependencies": {
+    "graphql-ws": "^6.0.0",
+    "ws": "^8.18.0"
+  }
+}

@@ -1,0 +1,5474 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "ML Model Registry API",
+    "description": "API REST d'un **registre de modeles de Machine Learning** (Devoirs 1 a 3, Mouad Erraji et Abdelaziz Lahder).\n\n### Versions (deux techniques)\n| Technique | Exemple |\n|---|---|\n| Chemin (URI) | `GET /v2/models` |\n| En-tete | `GET /models` avec `API-Version: 2` |\n\nSans version : **v1** (contrat du Devoir 1, inchange). La **v2** ajoute les liens hypermedia (`_links`,\nHATEOAS niveau 3), une enveloppe de liste `{data, meta, _links}` et des tags avec compteur.\nChoisissez le serveur `/v2` ci-dessous pour essayer la v2.\n\n### Listes : pagination, tri, filtres, recherche\n* pagination par page `?page=1&limit=5` ou par decalage `?offset=7&limit=5` ;\n  en-tetes `X-Total-Count` et `Link` (first, prev, next, last) ;\n* tri multi-criteres `?sort=-downloads,name` ou `?sort=downloads:desc` ;\n* filtres (`framework`, `tag`, `minDownloads`, `metric` + `minScore`...) et recherche `?q=`.\n\n### Formats (negociation de contenu)\n`Accept: application/json` (defaut), `application/xml` ou `text/csv`, avec coefficients :\n`Accept: text/csv;q=0.5, application/xml;q=0.9` -> XML. Raccourci : `?format=csv`.\n\n### Langue et dates (i18n)\n`?lang=fr` ou `Accept-Language: fr` (francais) / `en` (anglais) : messages, titres des liens,\nen-tetes CSV **et format des dates** (27/12/2026 14:05:09 UTC ou 12/27/2026 02:05:09 PM UTC).\nSans langue choisie : messages en anglais, dates ISO 8601.\n\n### Cache et compression\nGET : `Cache-Control: max-age=N, must-revalidate, public`, `Expires`, `ETag` (faible), `Last-Modified`\n(ressources seules), `Vary`. `If-None-Match` / `If-Modified-Since` -> **304 Not Modified**.\nCompression gzip ou deflate selon `Accept-Encoding` et ses coefficients\n(`Accept-Encoding: gzip;q=0.5, deflate;q=1`).\n\n### CORS\nSeuls les sites declares dans `app.cors.allowed-origins` (application web du bonus sur\nhttp://localhost:5173) peuvent appeler l'API depuis un navigateur.\n\n### GraphQL (bonus)\n`POST /graphql`, abonnements par WebSocket sur `/graphql`, console GraphiQL sur `/graphiql`.\n",
+    "contact": {
+      "name": "Mouad Erraji, Abdelaziz Lahder",
+      "url": "https://github.com/MOUAD-ERRAJI-211/Devoir_2_Pipeline_CI-CD"
+    },
+    "license": {
+      "name": "Usage pedagogique - INPT"
+    },
+    "version": "2.0.0"
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "Sans prefixe : version choisie par l'en-tete API-Version (v1 par defaut)"
+    },
+    {
+      "url": "/v1",
+      "description": "Version 1 (contrat du Devoir 1)"
+    },
+    {
+      "url": "/v2",
+      "description": "Version 2 (HATEOAS, enveloppe {data, meta, _links})"
+    }
+  ],
+  "tags": [
+    {
+      "name": "tags",
+      "description": "Tags des modeles"
+    },
+    {
+      "name": "evaluations",
+      "description": "Resultats d'evaluation des modeles"
+    },
+    {
+      "name": "racine",
+      "description": "Point d'entree de l'API"
+    },
+    {
+      "name": "users",
+      "description": "Utilisateurs (data scientists)"
+    },
+    {
+      "name": "models",
+      "description": "Modeles de Machine Learning"
+    },
+    {
+      "name": "racine",
+      "description": "Point d'entree (et, en v2, liens vers les collections)"
+    }
+  ],
+  "paths": {
+    "/users": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Liste des utilisateurs (filtres, recherche, tri, pagination)",
+        "description": "Par defaut : tri par date d'inscription decroissante. Exemples : `?q=salma`, `?title=dr,miss&sort=lastName`, `?country=maroc`.",
+        "operationId": "listUsers",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Recherche dans le prenom, le nom, l'email et l'organisation. Ex. : salma",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "title",
+            "in": "query",
+            "description": "Une ou plusieurs civilites separees par des virgules (mr, miss, dr). Ex. : dr,miss",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "organization",
+            "in": "query",
+            "description": "L'organisation contient ce texte. Ex. : INPT",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "country",
+            "in": "query",
+            "description": "Pays (champ location.country, insensible a la casse). Ex. : Maroc",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "registeredAfter",
+            "in": "query",
+            "description": "Inscrits a partir de cette date (ISO 8601). Ex. : 2026-01-01",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "registeredBefore",
+            "in": "query",
+            "description": "Inscrits jusqu'a cette date (ISO 8601). Ex. : 2026-12-31",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Numero de page (0 = premiere page). Incompatible avec offset. Ex. : 0",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Decalage : nombre d'elements a sauter (pagination par decalage). Incompatible avec page. Ex. : 5",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Nombre d'elements par page, entre 5 et 50 (20 par defaut). Ex. : 5",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Tri : champs separes par des virgules, prefixe - pour un ordre decroissant (ex. -downloads,name) ou suffixe :asc / :desc (ex. downloads:desc). Ex. : -downloads,name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Raccourci de negociation de contenu (sinon en-tete Accept)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "xml",
+                "csv"
+              ]
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "ETag d'une reponse precedente : 304 si la representation n'a pas change",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Encoding",
+            "in": "header",
+            "description": "Compression acceptee avec coefficients, ex. gzip;q=0.5, deflate;q=1",
+            "schema": {
+              "type": "string",
+              "example": "gzip;q=0.5, deflate;q=1"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Expires": {
+                "$ref": "#/components/headers/Expires"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "API-Version": {
+                "$ref": "#/components/headers/API-Version"
+              },
+              "Content-Language": {
+                "$ref": "#/components/headers/Content-Language"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "X-Total-Count": {
+                "$ref": "#/components/headers/X-Total-Count"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseUserPreview"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseUserPreview"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseUserPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Creer un utilisateur (firstName, lastName, email obligatoires)",
+        "operationId": "createUser",
+        "parameters": [
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Utilisateur cree (en-tete Location)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserFull"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserFull"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserFull"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/models": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Liste des modeles (filtres, recherche, tri, pagination)",
+        "description": "Par defaut : tri par date de publication decroissante, page 0, 20 elements. Exemples : `?q=classification&framework=pytorch,sklearn&sort=-downloads&limit=5`, `?metric=accuracy&minScore=0.9`, `?offset=3&limit=5`.",
+        "operationId": "listModels",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Recherche dans le nom et la description (insensible a la casse ; plusieurs mots = tous doivent apparaitre). Ex. : classification",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "framework",
+            "in": "query",
+            "description": "Un ou plusieurs frameworks separes par des virgules (pytorch, tensorflow, sklearn, xgboost, other). Ex. : pytorch,sklearn",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "Un ou plusieurs tags separes par des virgules (au moins un des tags). Ex. : nlp,vision",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "description": "Id du proprietaire. Ex. : 65f1c2a9e4b0a1b2c3d4e5f6",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "minDownloads",
+            "in": "query",
+            "description": "Nombre minimal de telechargements. Ex. : 100",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "maxDownloads",
+            "in": "query",
+            "description": "Nombre maximal de telechargements. Ex. : 5000",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "publishedAfter",
+            "in": "query",
+            "description": "Publies a partir de cette date (ISO 8601, incluse). Ex. : 2026-01-01",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "publishedBefore",
+            "in": "query",
+            "description": "Publies jusqu'a cette date (ISO 8601, incluse). Ex. : 2026-12-31",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "description": "Filtre par metrique : modeles ayant une evaluation de cette metrique (accuracy, f1, auc, rmse, mae), a combiner avec minScore / maxScore. Ex. : accuracy",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "minScore",
+            "in": "query",
+            "description": "Valeur minimale de la metrique (avec metric). Ex. : 0.9",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "maxScore",
+            "in": "query",
+            "description": "Valeur maximale de la metrique (avec metric), utile pour rmse / mae. Ex. : 0.5",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Numero de page (0 = premiere page). Incompatible avec offset. Ex. : 0",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Decalage : nombre d'elements a sauter (pagination par decalage). Incompatible avec page. Ex. : 5",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Nombre d'elements par page, entre 5 et 50 (20 par defaut). Ex. : 5",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Tri : champs separes par des virgules, prefixe - pour un ordre decroissant (ex. -downloads,name) ou suffixe :asc / :desc (ex. downloads:desc). Ex. : -downloads,name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Raccourci de negociation de contenu (sinon en-tete Accept)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "xml",
+                "csv"
+              ]
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "ETag d'une reponse precedente : 304 si la representation n'a pas change",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Encoding",
+            "in": "header",
+            "description": "Compression acceptee avec coefficients, ex. gzip;q=0.5, deflate;q=1",
+            "schema": {
+              "type": "string",
+              "example": "gzip;q=0.5, deflate;q=1"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Expires": {
+                "$ref": "#/components/headers/Expires"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "API-Version": {
+                "$ref": "#/components/headers/API-Version"
+              },
+              "Content-Language": {
+                "$ref": "#/components/headers/Content-Language"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "X-Total-Count": {
+                "$ref": "#/components/headers/X-Total-Count"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseModelPreview"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseModelPreview"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseModelPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Creer un modele (owner, name, framework, version obligatoires)",
+        "description": "Renvoie 201 Created, le modele cree et son adresse dans l'en-tete Location.",
+        "operationId": "createModel",
+        "parameters": [
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Modele cree",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelFull"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelFull"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelFull"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/evaluations": {
+      "get": {
+        "tags": [
+          "evaluations"
+        ],
+        "summary": "Liste des evaluations (filtres, recherche, tri, pagination)",
+        "description": "Par defaut : tri par date de creation decroissante. Exemples : `?metric=accuracy,f1&minValue=0.9&sort=-value`, `?dataset=oxford`.",
+        "operationId": "listEvaluations",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Recherche dans le nom du jeu de donnees et le commentaire. Ex. : test",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "description": "Une ou plusieurs metriques separees par des virgules (accuracy, f1, auc, rmse, mae). Ex. : accuracy,f1",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "minValue",
+            "in": "query",
+            "description": "Valeur minimale. Ex. : 0.85",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "maxValue",
+            "in": "query",
+            "description": "Valeur maximale. Ex. : 1",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "dataset",
+            "in": "query",
+            "description": "Le nom du jeu de donnees contient ce texte. Ex. : Oxford",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "description": "Id de l'auteur. Ex. : 65f1c2a9e4b0a1b2c3d4e5f6",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "description": "Id du modele evalue. Ex. : 65f1c2a9e4b0a1b2c3d4e5f6",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "publishedAfter",
+            "in": "query",
+            "description": "Publiees a partir de cette date (ISO 8601). Ex. : 2026-01-01",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "publishedBefore",
+            "in": "query",
+            "description": "Publiees jusqu'a cette date (ISO 8601). Ex. : 2026-12-31",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Numero de page (0 = premiere page). Incompatible avec offset. Ex. : 0",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Decalage : nombre d'elements a sauter (pagination par decalage). Incompatible avec page. Ex. : 5",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Nombre d'elements par page, entre 5 et 50 (20 par defaut). Ex. : 5",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Tri : champs separes par des virgules, prefixe - pour un ordre decroissant (ex. -downloads,name) ou suffixe :asc / :desc (ex. downloads:desc). Ex. : -downloads,name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Raccourci de negociation de contenu (sinon en-tete Accept)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "xml",
+                "csv"
+              ]
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "ETag d'une reponse precedente : 304 si la representation n'a pas change",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Encoding",
+            "in": "header",
+            "description": "Compression acceptee avec coefficients, ex. gzip;q=0.5, deflate;q=1",
+            "schema": {
+              "type": "string",
+              "example": "gzip;q=0.5, deflate;q=1"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Expires": {
+                "$ref": "#/components/headers/Expires"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "API-Version": {
+                "$ref": "#/components/headers/API-Version"
+              },
+              "Content-Language": {
+                "$ref": "#/components/headers/Content-Language"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "X-Total-Count": {
+                "$ref": "#/components/headers/X-Total-Count"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseEvaluationView"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseEvaluationView"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseEvaluationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "evaluations"
+        ],
+        "summary": "Creer une evaluation (author, model, metric, value obligatoires)",
+        "operationId": "createEvaluation",
+        "parameters": [
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Evaluation creee (en-tete Location)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationView"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationView"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/{id}": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Donnees completes d'un utilisateur",
+        "description": "Reponse conditionnelle (ETag / If-None-Match, Last-Modified / If-Modified-Since).",
+        "operationId": "getUser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Raccourci de negociation de contenu (sinon en-tete Accept)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "xml",
+                "csv"
+              ]
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "ETag d'une reponse precedente : 304 si la representation n'a pas change",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Encoding",
+            "in": "header",
+            "description": "Compression acceptee avec coefficients, ex. gzip;q=0.5, deflate;q=1",
+            "schema": {
+              "type": "string",
+              "example": "gzip;q=0.5, deflate;q=1"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "L'utilisateur, avec les en-tetes ETag et Last-Modified",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Expires": {
+                "$ref": "#/components/headers/Expires"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "API-Version": {
+                "$ref": "#/components/headers/API-Version"
+              },
+              "Content-Language": {
+                "$ref": "#/components/headers/Content-Language"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserFull"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserFull"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserFull"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Non modifie depuis la version en cache du client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserFull"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserFull"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserFull"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND : l'element demande n'existe pas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "RESOURCE_NOT_FOUND": {
+                    "value": {
+                      "message": "L'element demande n'existe pas.",
+                      "error": "RESOURCE_NOT_FOUND"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Supprimer un utilisateur (ses modeles et evaluations sont supprimes)",
+        "operationId": "deleteUser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdResponse"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdResponse"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND : l'element demande n'existe pas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "RESOURCE_NOT_FOUND": {
+                    "value": {
+                      "message": "L'element demande n'existe pas.",
+                      "error": "RESOURCE_NOT_FOUND"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Modifier un utilisateur (champs envoyes seulement, email interdit)",
+        "operationId": "updateUser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserFull"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserFull"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserFull"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND : l'element demande n'existe pas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "RESOURCE_NOT_FOUND": {
+                    "value": {
+                      "message": "L'element demande n'existe pas.",
+                      "error": "RESOURCE_NOT_FOUND"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/models/{id}": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Donnees completes d'un modele",
+        "description": "Reponse conditionnelle : avec `If-None-Match` (ETag) ou `If-Modified-Since` (Last-Modified), le serveur repond 304 Not Modified si le modele n'a pas change.",
+        "operationId": "getModel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Raccourci de negociation de contenu (sinon en-tete Accept)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "xml",
+                "csv"
+              ]
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "ETag d'une reponse precedente : 304 si la representation n'a pas change",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Encoding",
+            "in": "header",
+            "description": "Compression acceptee avec coefficients, ex. gzip;q=0.5, deflate;q=1",
+            "schema": {
+              "type": "string",
+              "example": "gzip;q=0.5, deflate;q=1"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Le modele, avec les en-tetes ETag et Last-Modified",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Expires": {
+                "$ref": "#/components/headers/Expires"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "API-Version": {
+                "$ref": "#/components/headers/API-Version"
+              },
+              "Content-Language": {
+                "$ref": "#/components/headers/Content-Language"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelFull"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelFull"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelFull"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Non modifie depuis la version en cache du client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelFull"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelFull"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelFull"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND : l'element demande n'existe pas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "RESOURCE_NOT_FOUND": {
+                    "value": {
+                      "message": "L'element demande n'existe pas.",
+                      "error": "RESOURCE_NOT_FOUND"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Supprimer un modele (ses evaluations sont supprimees)",
+        "operationId": "deleteModel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdResponse"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdResponse"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND : l'element demande n'existe pas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "RESOURCE_NOT_FOUND": {
+                    "value": {
+                      "message": "L'element demande n'existe pas.",
+                      "error": "RESOURCE_NOT_FOUND"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Modifier un modele (owner interdit)",
+        "operationId": "updateModel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelFull"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelFull"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelFull"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND : l'element demande n'existe pas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "RESOURCE_NOT_FOUND": {
+                    "value": {
+                      "message": "L'element demande n'existe pas.",
+                      "error": "RESOURCE_NOT_FOUND"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/{id}/models": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Modeles d'un utilisateur (filtres, recherche, tri, pagination)",
+        "operationId": "listUserModels",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Id de l'utilisateur",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Recherche dans le nom et la description (insensible a la casse ; plusieurs mots = tous doivent apparaitre). Ex. : classification",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "framework",
+            "in": "query",
+            "description": "Un ou plusieurs frameworks separes par des virgules (pytorch, tensorflow, sklearn, xgboost, other). Ex. : pytorch,sklearn",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "Un ou plusieurs tags separes par des virgules (au moins un des tags). Ex. : nlp,vision",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "description": "Id du proprietaire. Ex. : 65f1c2a9e4b0a1b2c3d4e5f6",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "minDownloads",
+            "in": "query",
+            "description": "Nombre minimal de telechargements. Ex. : 100",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "maxDownloads",
+            "in": "query",
+            "description": "Nombre maximal de telechargements. Ex. : 5000",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "publishedAfter",
+            "in": "query",
+            "description": "Publies a partir de cette date (ISO 8601, incluse). Ex. : 2026-01-01",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "publishedBefore",
+            "in": "query",
+            "description": "Publies jusqu'a cette date (ISO 8601, incluse). Ex. : 2026-12-31",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "description": "Filtre par metrique : modeles ayant une evaluation de cette metrique (accuracy, f1, auc, rmse, mae), a combiner avec minScore / maxScore. Ex. : accuracy",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "minScore",
+            "in": "query",
+            "description": "Valeur minimale de la metrique (avec metric). Ex. : 0.9",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "maxScore",
+            "in": "query",
+            "description": "Valeur maximale de la metrique (avec metric), utile pour rmse / mae. Ex. : 0.5",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Numero de page (0 = premiere page). Incompatible avec offset. Ex. : 0",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Decalage : nombre d'elements a sauter (pagination par decalage). Incompatible avec page. Ex. : 5",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Nombre d'elements par page, entre 5 et 50 (20 par defaut). Ex. : 5",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Tri : champs separes par des virgules, prefixe - pour un ordre decroissant (ex. -downloads,name) ou suffixe :asc / :desc (ex. downloads:desc). Ex. : -downloads,name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Raccourci de negociation de contenu (sinon en-tete Accept)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "xml",
+                "csv"
+              ]
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "ETag d'une reponse precedente : 304 si la representation n'a pas change",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Encoding",
+            "in": "header",
+            "description": "Compression acceptee avec coefficients, ex. gzip;q=0.5, deflate;q=1",
+            "schema": {
+              "type": "string",
+              "example": "gzip;q=0.5, deflate;q=1"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Expires": {
+                "$ref": "#/components/headers/Expires"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "API-Version": {
+                "$ref": "#/components/headers/API-Version"
+              },
+              "Content-Language": {
+                "$ref": "#/components/headers/Content-Language"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "X-Total-Count": {
+                "$ref": "#/components/headers/X-Total-Count"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseModelPreview"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseModelPreview"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseModelPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND : l'element demande n'existe pas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "RESOURCE_NOT_FOUND": {
+                    "value": {
+                      "message": "L'element demande n'existe pas.",
+                      "error": "RESOURCE_NOT_FOUND"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/users/{id}/evaluations": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Evaluations publiees par un utilisateur (filtres, recherche, tri, pagination)",
+        "operationId": "listUserEvaluations",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Id de l'utilisateur",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Recherche dans le nom du jeu de donnees et le commentaire. Ex. : test",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "description": "Une ou plusieurs metriques separees par des virgules (accuracy, f1, auc, rmse, mae). Ex. : accuracy,f1",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "minValue",
+            "in": "query",
+            "description": "Valeur minimale. Ex. : 0.85",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "maxValue",
+            "in": "query",
+            "description": "Valeur maximale. Ex. : 1",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "dataset",
+            "in": "query",
+            "description": "Le nom du jeu de donnees contient ce texte. Ex. : Oxford",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "description": "Id de l'auteur. Ex. : 65f1c2a9e4b0a1b2c3d4e5f6",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "description": "Id du modele evalue. Ex. : 65f1c2a9e4b0a1b2c3d4e5f6",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "publishedAfter",
+            "in": "query",
+            "description": "Publiees a partir de cette date (ISO 8601). Ex. : 2026-01-01",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "publishedBefore",
+            "in": "query",
+            "description": "Publiees jusqu'a cette date (ISO 8601). Ex. : 2026-12-31",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Numero de page (0 = premiere page). Incompatible avec offset. Ex. : 0",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Decalage : nombre d'elements a sauter (pagination par decalage). Incompatible avec page. Ex. : 5",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Nombre d'elements par page, entre 5 et 50 (20 par defaut). Ex. : 5",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Tri : champs separes par des virgules, prefixe - pour un ordre decroissant (ex. -downloads,name) ou suffixe :asc / :desc (ex. downloads:desc). Ex. : -downloads,name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Raccourci de negociation de contenu (sinon en-tete Accept)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "xml",
+                "csv"
+              ]
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "ETag d'une reponse precedente : 304 si la representation n'a pas change",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Encoding",
+            "in": "header",
+            "description": "Compression acceptee avec coefficients, ex. gzip;q=0.5, deflate;q=1",
+            "schema": {
+              "type": "string",
+              "example": "gzip;q=0.5, deflate;q=1"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Expires": {
+                "$ref": "#/components/headers/Expires"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "API-Version": {
+                "$ref": "#/components/headers/API-Version"
+              },
+              "Content-Language": {
+                "$ref": "#/components/headers/Content-Language"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "X-Total-Count": {
+                "$ref": "#/components/headers/X-Total-Count"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseEvaluationView"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseEvaluationView"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseEvaluationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND : l'element demande n'existe pas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "RESOURCE_NOT_FOUND": {
+                    "value": {
+                      "message": "L'element demande n'existe pas.",
+                      "error": "RESOURCE_NOT_FOUND"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tags": {
+      "get": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Liste des tags (recherche, tri, pagination)",
+        "description": "v1 : tableau de chaines (sujet du Devoir 1). v2 : objets {name, models, _links}. Tri : `name` (defaut), `-name`, `models` ou `-models` (nombre de modeles).",
+        "operationId": "listTags",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Le tag contient ce texte",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "class"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Numero de page (0 = premiere page). Incompatible avec offset. Ex. : 0",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Decalage : nombre d'elements a sauter (pagination par decalage). Incompatible avec page. Ex. : 5",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Nombre d'elements par page, entre 5 et 50 (20 par defaut). Ex. : 5",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Tri : champs separes par des virgules, prefixe - pour un ordre decroissant (ex. -downloads,name) ou suffixe :asc / :desc (ex. downloads:desc). Ex. : -downloads,name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Raccourci de negociation de contenu (sinon en-tete Accept)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "xml",
+                "csv"
+              ]
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "ETag d'une reponse precedente : 304 si la representation n'a pas change",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Encoding",
+            "in": "header",
+            "description": "Compression acceptee avec coefficients, ex. gzip;q=0.5, deflate;q=1",
+            "schema": {
+              "type": "string",
+              "example": "gzip;q=0.5, deflate;q=1"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Expires": {
+                "$ref": "#/components/headers/Expires"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "API-Version": {
+                "$ref": "#/components/headers/API-Version"
+              },
+              "Content-Language": {
+                "$ref": "#/components/headers/Content-Language"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "X-Total-Count": {
+                "$ref": "#/components/headers/X-Total-Count"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseObject"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseObject"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseObject"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tags/{name}/models": {
+      "get": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Modeles associes a un tag (filtres, recherche, tri, pagination)",
+        "operationId": "listTagModels",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Nom du tag",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "vision"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Recherche dans le nom et la description (insensible a la casse ; plusieurs mots = tous doivent apparaitre). Ex. : classification",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "framework",
+            "in": "query",
+            "description": "Un ou plusieurs frameworks separes par des virgules (pytorch, tensorflow, sklearn, xgboost, other). Ex. : pytorch,sklearn",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "Un ou plusieurs tags separes par des virgules (au moins un des tags). Ex. : nlp,vision",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "description": "Id du proprietaire. Ex. : 65f1c2a9e4b0a1b2c3d4e5f6",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "minDownloads",
+            "in": "query",
+            "description": "Nombre minimal de telechargements. Ex. : 100",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "maxDownloads",
+            "in": "query",
+            "description": "Nombre maximal de telechargements. Ex. : 5000",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "publishedAfter",
+            "in": "query",
+            "description": "Publies a partir de cette date (ISO 8601, incluse). Ex. : 2026-01-01",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "publishedBefore",
+            "in": "query",
+            "description": "Publies jusqu'a cette date (ISO 8601, incluse). Ex. : 2026-12-31",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "description": "Filtre par metrique : modeles ayant une evaluation de cette metrique (accuracy, f1, auc, rmse, mae), a combiner avec minScore / maxScore. Ex. : accuracy",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "minScore",
+            "in": "query",
+            "description": "Valeur minimale de la metrique (avec metric). Ex. : 0.9",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "maxScore",
+            "in": "query",
+            "description": "Valeur maximale de la metrique (avec metric), utile pour rmse / mae. Ex. : 0.5",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Numero de page (0 = premiere page). Incompatible avec offset. Ex. : 0",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Decalage : nombre d'elements a sauter (pagination par decalage). Incompatible avec page. Ex. : 5",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Nombre d'elements par page, entre 5 et 50 (20 par defaut). Ex. : 5",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Tri : champs separes par des virgules, prefixe - pour un ordre decroissant (ex. -downloads,name) ou suffixe :asc / :desc (ex. downloads:desc). Ex. : -downloads,name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Raccourci de negociation de contenu (sinon en-tete Accept)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "xml",
+                "csv"
+              ]
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "ETag d'une reponse precedente : 304 si la representation n'a pas change",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Encoding",
+            "in": "header",
+            "description": "Compression acceptee avec coefficients, ex. gzip;q=0.5, deflate;q=1",
+            "schema": {
+              "type": "string",
+              "example": "gzip;q=0.5, deflate;q=1"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Expires": {
+                "$ref": "#/components/headers/Expires"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "API-Version": {
+                "$ref": "#/components/headers/API-Version"
+              },
+              "Content-Language": {
+                "$ref": "#/components/headers/Content-Language"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "X-Total-Count": {
+                "$ref": "#/components/headers/X-Total-Count"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseModelPreview"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseModelPreview"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseModelPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND : l'element demande n'existe pas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "RESOURCE_NOT_FOUND": {
+                    "value": {
+                      "message": "L'element demande n'existe pas.",
+                      "error": "RESOURCE_NOT_FOUND"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/models/{id}/evaluations": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "Evaluations d'un modele (filtres, recherche, tri, pagination)",
+        "description": "Exemple : `?metric=accuracy&sort=-value`.",
+        "operationId": "listModelEvaluations",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Id du modele",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Recherche dans le nom du jeu de donnees et le commentaire. Ex. : test",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "description": "Une ou plusieurs metriques separees par des virgules (accuracy, f1, auc, rmse, mae). Ex. : accuracy,f1",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "minValue",
+            "in": "query",
+            "description": "Valeur minimale. Ex. : 0.85",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "maxValue",
+            "in": "query",
+            "description": "Valeur maximale. Ex. : 1",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          {
+            "name": "dataset",
+            "in": "query",
+            "description": "Le nom du jeu de donnees contient ce texte. Ex. : Oxford",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "description": "Id de l'auteur. Ex. : 65f1c2a9e4b0a1b2c3d4e5f6",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "description": "Id du modele evalue. Ex. : 65f1c2a9e4b0a1b2c3d4e5f6",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "publishedAfter",
+            "in": "query",
+            "description": "Publiees a partir de cette date (ISO 8601). Ex. : 2026-01-01",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "publishedBefore",
+            "in": "query",
+            "description": "Publiees jusqu'a cette date (ISO 8601). Ex. : 2026-12-31",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Numero de page (0 = premiere page). Incompatible avec offset. Ex. : 0",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Decalage : nombre d'elements a sauter (pagination par decalage). Incompatible avec page. Ex. : 5",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Nombre d'elements par page, entre 5 et 50 (20 par defaut). Ex. : 5",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Tri : champs separes par des virgules, prefixe - pour un ordre decroissant (ex. -downloads,name) ou suffixe :asc / :desc (ex. downloads:desc). Ex. : -downloads,name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Raccourci de negociation de contenu (sinon en-tete Accept)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "xml",
+                "csv"
+              ]
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "ETag d'une reponse precedente : 304 si la representation n'a pas change",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Encoding",
+            "in": "header",
+            "description": "Compression acceptee avec coefficients, ex. gzip;q=0.5, deflate;q=1",
+            "schema": {
+              "type": "string",
+              "example": "gzip;q=0.5, deflate;q=1"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Expires": {
+                "$ref": "#/components/headers/Expires"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "API-Version": {
+                "$ref": "#/components/headers/API-Version"
+              },
+              "Content-Language": {
+                "$ref": "#/components/headers/Content-Language"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "X-Total-Count": {
+                "$ref": "#/components/headers/X-Total-Count"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseEvaluationView"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseEvaluationView"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseEvaluationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND : l'element demande n'existe pas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "RESOURCE_NOT_FOUND": {
+                    "value": {
+                      "message": "L'element demande n'existe pas.",
+                      "error": "RESOURCE_NOT_FOUND"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/evaluations/{id}": {
+      "get": {
+        "tags": [
+          "evaluations"
+        ],
+        "summary": "Consulter une evaluation (Devoir 3, cible du lien self de la v2)",
+        "operationId": "getEvaluation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Raccourci de negociation de contenu (sinon en-tete Accept)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "xml",
+                "csv"
+              ]
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "ETag d'une reponse precedente : 304 si la representation n'a pas change",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Encoding",
+            "in": "header",
+            "description": "Compression acceptee avec coefficients, ex. gzip;q=0.5, deflate;q=1",
+            "schema": {
+              "type": "string",
+              "example": "gzip;q=0.5, deflate;q=1"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Expires": {
+                "$ref": "#/components/headers/Expires"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "API-Version": {
+                "$ref": "#/components/headers/API-Version"
+              },
+              "Content-Language": {
+                "$ref": "#/components/headers/Content-Language"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationView"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationView"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvaluationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND : l'element demande n'existe pas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "RESOURCE_NOT_FOUND": {
+                    "value": {
+                      "message": "L'element demande n'existe pas.",
+                      "error": "RESOURCE_NOT_FOUND"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "evaluations"
+        ],
+        "summary": "Supprimer une evaluation",
+        "operationId": "deleteEvaluation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdResponse"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdResponse"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RESOURCE_NOT_FOUND : l'element demande n'existe pas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "RESOURCE_NOT_FOUND": {
+                    "value": {
+                      "message": "L'element demande n'existe pas.",
+                      "error": "RESOURCE_NOT_FOUND"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/": {
+      "get": {
+        "tags": [
+          "racine"
+        ],
+        "summary": "Point d'entree : message, commit deploye, version d'API et (v2) liens vers les collections",
+        "operationId": "getRoot",
+        "parameters": [
+          {
+            "name": "API-Version",
+            "in": "header",
+            "description": "Version de l'API (technique 2). Ignore si l'URL commence par /v1 ou /v2.",
+            "schema": {
+              "type": "string",
+              "default": "1",
+              "enum": [
+                "1",
+                "2"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "description": "Langue des messages et des dates, coefficients q acceptes (ex. fr, en;q=0.5)",
+            "schema": {
+              "type": "string",
+              "example": "fr"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "description": "Langue (prioritaire sur Accept-Language) : fr ou en",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fr",
+                "en"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Raccourci de negociation de contenu (sinon en-tete Accept)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "xml",
+                "csv"
+              ]
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "ETag d'une reponse precedente : 304 si la representation n'a pas change",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Encoding",
+            "in": "header",
+            "description": "Compression acceptee avec coefficients, ex. gzip;q=0.5, deflate;q=1",
+            "schema": {
+              "type": "string",
+              "example": "gzip;q=0.5, deflate;q=1"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/Cache-Control"
+              },
+              "Expires": {
+                "$ref": "#/components/headers/Expires"
+              },
+              "Vary": {
+                "$ref": "#/components/headers/Vary"
+              },
+              "API-Version": {
+                "$ref": "#/components/headers/API-Version"
+              },
+              "Content-Language": {
+                "$ref": "#/components/headers/Content-Language"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object"
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PARAMS_NOT_VALID ou BODY_NOT_VALID : parametre, version ou corps invalide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARAMS_NOT_VALID": {
+                    "value": {
+                      "message": "Le format d'un parametre d'URL est invalide.",
+                      "error": "PARAMS_NOT_VALID"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "406": {
+            "description": "Aucun des formats demandes (Accept) n'est disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "NOT_ACCEPTABLE": {
+                    "value": {
+                      "message": "Aucun des formats demandes n'est disponible (en-tete Accept).",
+                      "error": "NOT_ACCEPTABLE"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "SERVER_ERROR : erreur cote serveur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SERVER_ERROR": {
+                    "value": {
+                      "message": "Erreur cote serveur ; reessayez plus tard.",
+                      "error": "SERVER_ERROR"
+                    }
+                  }
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "LocationDto": {
+        "type": "object",
+        "properties": {
+          "street": {
+            "maxLength": 100,
+            "minLength": 5,
+            "type": "string"
+          },
+          "city": {
+            "maxLength": 30,
+            "minLength": 2,
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 30,
+            "minLength": 2,
+            "type": "string"
+          },
+          "country": {
+            "maxLength": 30,
+            "minLength": 2,
+            "type": "string"
+          },
+          "timezone": {
+            "pattern": "^[+-](?:(?:0?\\d|1[0-3]):[0-5]\\d|14:00)$",
+            "type": "string"
+          }
+        }
+      },
+      "UserCreate": {
+        "required": [
+          "email",
+          "firstName",
+          "lastName"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "pattern": "^(mr|miss|dr)?$",
+            "type": "string"
+          },
+          "firstName": {
+            "maxLength": 50,
+            "minLength": 2,
+            "type": "string"
+          },
+          "lastName": {
+            "maxLength": 50,
+            "minLength": 2,
+            "type": "string"
+          },
+          "email": {
+            "minLength": 1,
+            "type": "string",
+            "format": "email"
+          },
+          "organization": {
+            "maxLength": 100,
+            "minLength": 2,
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string",
+            "format": "date"
+          },
+          "phone": {
+            "maxLength": 50,
+            "minLength": 0,
+            "type": "string"
+          },
+          "picture": {
+            "type": "string"
+          },
+          "location": {
+            "$ref": "#/components/schemas/LocationDto"
+          }
+        }
+      },
+      "Link": {
+        "type": "object",
+        "properties": {
+          "href": {
+            "type": "string",
+            "example": "http://localhost:8080/v2/models/65f1c2a9e4b0a1b2c3d4e5f6"
+          },
+          "method": {
+            "type": "string",
+            "description": "Verbe HTTP ; GET si absent",
+            "example": "PATCH"
+          },
+          "title": {
+            "type": "string",
+            "example": "Modifier ce modele"
+          },
+          "templated": {
+            "type": "boolean",
+            "description": "true si href est un gabarit RFC 6570 ({?q,page})"
+          }
+        },
+        "description": "Lien hypermedia (v2)"
+      },
+      "UserFull": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "firstName": {
+            "type": "string"
+          },
+          "lastName": {
+            "type": "string"
+          },
+          "picture": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "organization": {
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string"
+          },
+          "registerDate": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "location": {
+            "$ref": "#/components/schemas/LocationDto"
+          },
+          "_links": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Link"
+            }
+          }
+        }
+      },
+      "ModelCreate": {
+        "required": [
+          "framework",
+          "name",
+          "owner",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "maxLength": 50,
+            "minLength": 3,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 1000,
+            "minLength": 6,
+            "type": "string"
+          },
+          "framework": {
+            "pattern": "^(pytorch|tensorflow|sklearn|xgboost|other)$",
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^\\d+\\.\\d+\\.\\d+$",
+            "type": "string"
+          },
+          "artifactUrl": {
+            "maxLength": 200,
+            "minLength": 6,
+            "type": "string"
+          },
+          "downloads": {
+            "minimum": 0,
+            "type": "integer",
+            "format": "int32"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "maxLength": 50,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "owner": {
+            "pattern": "^[0-9a-f]{24}$",
+            "type": "string"
+          }
+        }
+      },
+      "ModelFull": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "framework": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "artifactUrl": {
+            "type": "string"
+          },
+          "downloads": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "publishDate": {
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/UserPreview"
+          },
+          "_links": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Link"
+            }
+          }
+        }
+      },
+      "UserPreview": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "firstName": {
+            "type": "string"
+          },
+          "lastName": {
+            "type": "string"
+          },
+          "picture": {
+            "type": "string"
+          },
+          "_links": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Link"
+            }
+          }
+        }
+      },
+      "EvaluationCreate": {
+        "required": [
+          "author",
+          "metric",
+          "model",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "metric": {
+            "pattern": "^(accuracy|f1|auc|rmse|mae)$",
+            "type": "string"
+          },
+          "value": {
+            "type": "number",
+            "format": "double"
+          },
+          "datasetName": {
+            "maxLength": 100,
+            "minLength": 2,
+            "type": "string"
+          },
+          "comment": {
+            "maxLength": 500,
+            "minLength": 2,
+            "type": "string"
+          },
+          "author": {
+            "pattern": "^[0-9a-f]{24}$",
+            "type": "string"
+          },
+          "model": {
+            "pattern": "^[0-9a-f]{24}$",
+            "type": "string"
+          }
+        }
+      },
+      "EvaluationView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "metric": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number",
+            "format": "double"
+          },
+          "datasetName": {
+            "type": "string"
+          },
+          "comment": {
+            "type": "string"
+          },
+          "author": {
+            "$ref": "#/components/schemas/UserPreview"
+          },
+          "model": {
+            "type": "string"
+          },
+          "publishDate": {
+            "type": "string"
+          },
+          "_links": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Link"
+            }
+          }
+        }
+      },
+      "UserUpdate": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "pattern": "^(mr|miss|dr)?$",
+            "type": "string"
+          },
+          "firstName": {
+            "maxLength": 50,
+            "minLength": 2,
+            "type": "string"
+          },
+          "lastName": {
+            "maxLength": 50,
+            "minLength": 2,
+            "type": "string"
+          },
+          "organization": {
+            "maxLength": 100,
+            "minLength": 2,
+            "type": "string"
+          },
+          "dateOfBirth": {
+            "type": "string",
+            "format": "date"
+          },
+          "phone": {
+            "maxLength": 50,
+            "minLength": 0,
+            "type": "string"
+          },
+          "picture": {
+            "type": "string"
+          },
+          "location": {
+            "$ref": "#/components/schemas/LocationDto"
+          }
+        }
+      },
+      "ModelUpdate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "maxLength": 50,
+            "minLength": 3,
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 1000,
+            "minLength": 6,
+            "type": "string"
+          },
+          "framework": {
+            "pattern": "^(pytorch|tensorflow|sklearn|xgboost|other)$",
+            "type": "string"
+          },
+          "version": {
+            "pattern": "^\\d+\\.\\d+\\.\\d+$",
+            "type": "string"
+          },
+          "artifactUrl": {
+            "maxLength": 200,
+            "minLength": 6,
+            "type": "string"
+          },
+          "downloads": {
+            "minimum": 0,
+            "type": "integer",
+            "format": "int32"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "maxLength": 50,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PageResponseUserPreview": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserPreview"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "description": "Liste paginee (v1) : {data, total, page, limit}"
+      },
+      "ModelPreview": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "framework": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "downloads": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "publishDate": {
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/UserPreview"
+          },
+          "_links": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Link"
+            }
+          }
+        }
+      },
+      "PageResponseModelPreview": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelPreview"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "description": "Liste paginee (v1) : {data, total, page, limit}"
+      },
+      "PageResponseEvaluationView": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvaluationView"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "description": "Liste paginee (v1) : {data, total, page, limit}"
+      },
+      "PageResponseObject": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "description": "Liste paginee (v1) : {data, total, page, limit}"
+      },
+      "IdResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "_links": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Link"
+            }
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "headers": {
+      "ETag": {
+        "description": "Empreinte de la representation (W/\"...\") ; a renvoyer dans If-None-Match",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Cache-Control": {
+        "description": "Duree de reutilisation, ex. max-age=60, must-revalidate, public",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Expires": {
+        "description": "Date d'expiration de la reponse en cache",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Vary": {
+        "description": "En-tetes de requete dont depend la reponse",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Link": {
+        "description": "Liens de pagination RFC 8288 : first, prev, next, last",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "X-Total-Count": {
+        "description": "Nombre total d'elements correspondant a la requete",
+        "schema": {
+          "type": "integer",
+          "format": "int32"
+        }
+      },
+      "API-Version": {
+        "description": "Version de l'API qui a traite la requete (1 ou 2)",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Content-Language": {
+        "description": "Langue de la reponse (fr ou en) quand le client en a choisi une",
+        "schema": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
