@@ -42,9 +42,6 @@ jobs:
       image: ghcr.io/catthehacker/ubuntu:act-24.04
       # acces au Docker de la machine pour analyser l'image construite par le job "package"
       options: -v /var/run/docker.sock:/var/run/docker.sock
-    permissions:
-      contents: read
-      security-events: write   # publication SARIF dans l'onglet Security de GitHub
     steps:
       - uses: actions/checkout@v7
 
@@ -92,7 +89,6 @@ jobs:
           # Le scan ne fait jamais echouer ce job : la decision appartient au job "seuil de securite"
           # shellcheck disable=SC2086 # ARGS contient plusieurs options
           trivy "$SCAN_TYPE" --format json --output "reports/$NAME.json" --exit-code 0 $ARGS "$TARGET"
-          trivy convert --format sarif --output "reports/$NAME.sarif" "reports/$NAME.json"
           trivy convert --format table "reports/$NAME.json" | tail -n 40
 
       - name: Conserver le rapport
@@ -101,10 +97,3 @@ jobs:
           name: report-${{ inputs.name }}
           path: reports/
           retention-days: 30
-
-      - name: Publier dans l'onglet Security (code scanning)
-        continue-on-error: true
-        uses: github/codeql-action/upload-sarif@v4
-        with:
-          sarif_file: reports/${{ inputs.name }}.sarif
-          category: ${{ inputs.name }}

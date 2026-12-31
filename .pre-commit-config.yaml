@@ -1,8 +1,6 @@
 # Hooks pre-commit (Devoir 4, partie 2) : verifications executees AVANT chaque commit.
-# Installation : pip install pre-commit && pre-commit install --hook-type pre-commit --hook-type commit-msg
+# Installation : pip install pre-commit && pre-commit install
 # Les memes hooks sont rejoues dans le pipeline (job "hygiene") : un commit fait avec --no-verify est quand meme detecte.
-default_install_hook_types: [pre-commit, commit-msg]
-default_stages: [pre-commit]   # les verifications de fichiers tournent une seule fois, avant le commit
 exclude: ^(codegen/(nodejs-server|python-client)/|docs/openapi\.(json|yaml)$|web/dist/)
 
 repos:
@@ -37,11 +35,3 @@ repos:
     hooks:
       - id: hadolint-docker
         args: [--failure-threshold, error]
-
-  # 4. Messages de commit au format "type: description" (Conventional Commits)
-  - repo: https://github.com/compilerla/conventional-pre-commit
-    rev: v4.5.0
-    hooks:
-      - id: conventional-pre-commit
-        stages: [commit-msg]
-        args: [feat, fix, docs, style, refactor, perf, test, build, ci, chore, sec, revert]

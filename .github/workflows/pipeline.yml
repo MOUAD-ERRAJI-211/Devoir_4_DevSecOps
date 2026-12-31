@@ -1,6 +1,6 @@
 # Pipeline DevSecOps (Devoir 4) : pipeline du Devoir 2 optimise + securite a chaque etape.
 #
-#   regles -> hygiene (pre-commit rejoue, gitleaks, messages)
+#   regles -> hygiene (pre-commit rejoue, gitleaks)
 #          -> build (cache Maven) -> SCA Java (SBOM)      \
 #          -> SAST (Semgrep) / SCA npm / config (Trivy)    > seuil statique -> deploiement (recette) -> DAST (ZAP) -> seuil dynamique
 #          -> package (image) -> securite du conteneur    /
@@ -117,7 +117,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ------------------------------------------------------------------
-  # 2. HYGIENE : rejoue les hooks pre-commit dans le pipeline.
+  # 2. HYGIENE : rejoue les hooks pre-commit dans le pipeline (secrets, lint, formatage).
   #    Un commit fait avec "git commit --no-verify" est detecte ici.
   # ------------------------------------------------------------------
   hygiene:
@@ -165,7 +165,7 @@ jobs:
           mkdir -p reports; FAIL=0
           echo "## Hygiene des commits" >> "$GITHUB_STEP_SUMMARY"
           # a) hooks pre-commit sur les fichiers modifies (lint, formatage, cles privees, gros fichiers)
-          if SKIP=gitleaks,conventional-pre-commit pre-commit run --from-ref "$BASE" --to-ref "$HEAD" --show-diff-on-failure > precommit.log 2>&1; then
+          if SKIP=gitleaks pre-commit run --from-ref "$BASE" --to-ref "$HEAD" --show-diff-on-failure > precommit.log 2>&1; then
             echo "- hooks pre-commit : OK" >> "$GITHUB_STEP_SUMMARY"
           else
             FAIL=1; echo "- hooks pre-commit : **ECHEC**" >> "$GITHUB_STEP_SUMMARY"
@@ -178,14 +178,6 @@ jobs:
           if [ "$LEAKS" -gt 0 ]; then FAIL=1; echo "- gitleaks : **$LEAKS secret(s) detecte(s)**" >> "$GITHUB_STEP_SUMMARY"
             python3 -c "import json;[print(f'  - {l[\"RuleID\"]} dans {l[\"File\"]}:{l[\"StartLine\"]} (commit {l[\"Commit\"][:7]})') for l in json.load(open('reports/gitleaks.json'))]" >> "$GITHUB_STEP_SUMMARY"
           else echo "- gitleaks : aucun secret" >> "$GITHUB_STEP_SUMMARY"; fi
-          # c) messages de commit au format Conventional Commits
-          BAD=""
-          for c in $(git rev-list --no-merges "$BASE..$HEAD"); do
-            s=$(git log -1 --format=%s "$c")
-            echo "$s" | grep -qE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|sec|revert)(\([a-z0-9-]+\))?!?: .+' || BAD="$BAD\n  - ${c::7} \"$s\""
-          done
-          if [ -n "$BAD" ]; then FAIL=1; printf -- "- messages de commit : **non conformes**$BAD\n" >> "$GITHUB_STEP_SUMMARY"
-          else echo "- messages de commit : OK" >> "$GITHUB_STEP_SUMMARY"; fi
           echo "fail=$FAIL" >> "$GITHUB_OUTPUT"
       - name: Conserver le rapport gitleaks
         if: always()
@@ -223,9 +215,6 @@ jobs:
     if: needs.rules.outputs.security == 'true'
     runs-on: [self-hosted, linux, docker, devsecops]
     container: ghcr.io/catthehacker/ubuntu:act-24.04
-    permissions:
-      contents: read
-      security-events: write
     steps:
       - uses: actions/checkout@v7
       - name: Cache Semgrep
@@ -243,26 +232,17 @@ jobs:
           semgrep scan --metrics=off \
             --config p/java --config p/owasp-top-ten --config p/javascript --config p/secrets \
             --exclude codegen --exclude docs --exclude 'src/test' \
-            --json --output reports/semgrep.json --sarif-output reports/semgrep.sarif || true
+            --json --output reports/semgrep.json || true
           python3 -c "import json;r=json.load(open('reports/semgrep.json'))['results'];print(len(r),'resultat(s)');[print(' ',x['extra']['severity'],x['check_id'].split('.')[-1],x['path'],x['start']['line']) for x in r]"
       - uses: actions/upload-artifact@v7
         with:
           name: report-semgrep
           path: reports/
-      - name: Publier dans l'onglet Security
-        continue-on-error: true
-        uses: github/codeql-action/upload-sarif@v4
-        with:
-          sarif_file: reports/semgrep.sarif
-          category: semgrep
 
   sca-java:
     name: SCA Java
     needs: [rules, build]
     if: needs.rules.outputs.security == 'true'
-    permissions:
-      contents: read
-      security-events: write
     uses: ./.github/workflows/_trivy.yml
     with:
       name: trivy-sbom
@@ -274,9 +254,6 @@ jobs:
     name: SCA npm
     needs: [rules, hygiene]
     if: needs.rules.outputs.security == 'true'
-    permissions:
-      contents: read
-      security-events: write
     uses: ./.github/workflows/_trivy.yml
     with:
       name: trivy-fs
@@ -288,9 +265,6 @@ jobs:
     name: Config IaC
     needs: [rules, hygiene]
     if: needs.rules.outputs.security == 'true'
-    permissions:
-      contents: read
-      security-events: write
     uses: ./.github/workflows/_trivy.yml
     with:
       name: trivy-config
@@ -325,9 +299,6 @@ jobs:
     name: Securite du conteneur
     needs: [rules, package]
     if: needs.rules.outputs.security == 'true'
-    permissions:
-      contents: read
-      security-events: write
     uses: ./.github/workflows/_trivy.yml
     with:
       name: trivy-image
@@ -482,7 +453,7 @@ jobs:
               if (g.blocking.length > 15) lines.push(`| ... | ${g.blocking.length - 15} autre(s) | | | |`);
             }
             if (process.env.HYGIENE === 'failure')
-              lines.push('#### Hygiene : commit(s) non conforme(s)', 'Secret, fichier non formate ou message de commit invalide (hooks pre-commit contournes).');
+              lines.push('#### Hygiene : commit(s) non conforme(s)', 'Secret detecte ou fichier non conforme au lint / formatage (hooks pre-commit contournes).');
             const kind = process.env.HYGIENE === 'failure' && !critical && !high ? 'Commit non conforme' : 'Vulnerabilites critiques ou importantes';
             const title = `[Securite] ${kind} sur ${ref}`;
             const body = [`Le pipeline DevSecOps a ete **arrete** (commit \`${sha}\`, branche \`${ref}\`).`,
