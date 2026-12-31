@@ -2,7 +2,8 @@
 # - Les jobs du pipeline tournent eux-memes dans des conteneurs (cle "container:" des jobs),
 #   lances sur le Docker de la machine grace au socket /var/run/docker.sock.
 # - Le dossier de travail est monte au meme chemin dans la VM Docker et dans le runner,
-#   condition pour que les conteneurs des jobs voient le code recupere.
+#   condition pour que les conteneurs des jobs voient le code recupere. Il est sur le disque de la VM
+#   (/var/lib) : /tmp y est un tmpfs de 800 Mo, monte en noexec, trop petit pour la base Trivy.
 # - restart: unless-stopped : le runner redemarre avec Docker Desktop.
 #
 # Premiere inscription (le jeton d'inscription est temporaire et n'est jamais ecrit dans le depot) :
@@ -28,7 +29,7 @@ services:
       RUNNER_TOKEN: ${RUNNER_TOKEN:-}
       RUNNER_SCOPE: repo
       LABELS: linux,docker,devsecops
-      RUNNER_WORKDIR: /tmp/gha-runner/work
+      RUNNER_WORKDIR: /var/lib/gha-runner/work
       # conserve l'inscription entre deux redemarrages (pas besoin d'un nouveau jeton)
       CONFIGURED_ACTIONS_RUNNER_FILES_DIR: /runner-config
       DISABLE_AUTO_UPDATE: "true"
@@ -36,7 +37,7 @@ services:
       DISABLE_AUTOMATIC_DEREGISTRATION: "true"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - /tmp/gha-runner:/tmp/gha-runner
+      - /var/lib/gha-runner:/var/lib/gha-runner
       - /actions-runner/externals:/actions-runner/externals
       - runner-config:/runner-config
     depends_on:
