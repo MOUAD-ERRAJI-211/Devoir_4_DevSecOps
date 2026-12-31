@@ -25,6 +25,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +72,9 @@ public class GlobalExceptionHandler {
                             : String.valueOf(err.getDefaultMessage()));
                     return d;
                 })
+                // Ordre stable (Devoir 4, DAST) : Bean Validation rend les erreurs dans un ordre variable ; deux requetes
+                // identiques donnaient deux reponses differentes, ce que ZAP prenait pour une injection SQL booleenne.
+                .sorted(Comparator.comparing((Map<String, String> d) -> d.get("field")).thenComparing(d -> d.get("msg")))
                 .toList();
         return build(body ? ErrorCode.BODY_NOT_VALID : ErrorCode.PARAMS_NOT_VALID, details);
     }
