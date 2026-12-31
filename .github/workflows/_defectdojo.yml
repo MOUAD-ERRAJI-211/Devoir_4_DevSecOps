@@ -1,0 +1,72 @@
+# Workflow reutilisable (Devoir 4, 4a) : centralisation des resultats dans DefectDojo.
+# Chaque rapport est (re)importe par l'API v2 : DefectDojo deduplique les resultats d'un run a l'autre,
+# ferme ceux qui ont disparu et garde l'historique (date de detection, statut, acceptation du risque).
+name: _defectdojo
+
+on:
+  workflow_call:
+    inputs:
+      engagement:
+        type: string
+        default: Pipeline GitHub Actions
+    secrets:
+      DEFECTDOJO_TOKEN:
+        required: true
+
+jobs:
+  import:
+    name: Import DefectDojo
+    runs-on: [self-hosted, linux, docker, devsecops]
+    container:
+      image: ghcr.io/catthehacker/ubuntu:act-24.04
+      # DefectDojo tourne sur la machine hote (docker compose, port 8088)
+      options: --add-host=host.docker.internal:host-gateway
+    steps:
+      - name: Recuperer tous les rapports du run
+        uses: actions/download-artifact@v8
+        with:
+          pattern: report-*
+          path: reports
+          merge-multiple: true
+
+      - name: Importer chaque rapport (reimport-scan, contexte cree automatiquement)
+        env:
+          DD_URL: ${{ vars.DEFECTDOJO_URL }}
+          DD_TOKEN: ${{ secrets.DEFECTDOJO_TOKEN }}
+          ENGAGEMENT: ${{ inputs.engagement }}
+        run: |
+          ls -la reports
+          # fichier -> type de scan DefectDojo
+          declare -A TYPES=(
+            [trivy-sbom.json]="Trivy Scan" [trivy-fs.json]="Trivy Scan" [trivy-image.json]="Trivy Scan"
+            [trivy-config.json]="Trivy Scan" [semgrep.json]="Semgrep JSON Report"
+            [gitleaks.json]="Gitleaks Scan" [zap.xml]="ZAP Scan"
+          )
+          echo "| Rapport | Type DefectDojo | HTTP |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          for f in "${!TYPES[@]}"; do
+            [ -f "reports/$f" ] || continue
+            code=$(curl -s -o "resp-$f.txt" -w '%{http_code}' -X POST "$DD_URL/api/v2/reimport-scan/" \
+              -H "Authorization: Token $DD_TOKEN" \
+              -F "scan_type=${TYPES[$f]}" \
+              -F "file=@reports/$f" \
+              -F "product_type_name=Master Data et IA" \
+              -F "product_name=ML Model Registry API" \
+              -F "engagement_name=$ENGAGEMENT" \
+              -F "test_title=${f%.*}" \
+              -F "auto_create_context=true" \
+              -F "close_old_findings=true" \
+              -F "deduplication_on_engagement=true" \
+              -F "minimum_severity=Info" \
+              -F "active=true" -F "verified=false" \
+              -F "version=${GITHUB_SHA::7}" \
+              -F "branch_tag=${GITHUB_REF_NAME}" \
+              -F "commit_hash=${GITHUB_SHA}" \
+              -F "build_id=${GITHUB_RUN_ID}" \
+              -F "source_code_management_uri=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}")
+            echo "$f -> HTTP $code"; head -c 300 "resp-$f.txt"; echo
+            echo "| $f | ${TYPES[$f]} | $code |" >> "$GITHUB_STEP_SUMMARY"
+            [ "$code" -lt 300 ] || exit 1
+          done
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Resultats centralises dans DefectDojo : $DD_URL (produit \"ML Model Registry API\")" >> "$GITHUB_STEP_SUMMARY"

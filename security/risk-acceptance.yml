@@ -1,0 +1,18 @@
+# Registre des risques acceptes (Devoir 4, 4c).
+# Un resultat liste ici ne bloque plus le pipeline JUSQU'A sa date d'expiration ; ensuite il bloque a nouveau
+# et doit etre re-evalue. Chaque acceptation est relue en pull request (tracabilite : qui, pourquoi, jusqu'a quand).
+# La meme decision est reportee dans DefectDojo (Risk Acceptance) pour l'historique.
+#
+# Regles :
+#   - jamais d'acceptation pour un score >= 9.0 (critique) ou un secret : correction obligatoire ;
+#   - duree maximale 90 jours ;
+#   - justification obligatoire : non exploitable dans notre contexte, ou pas de correctif publie + mesure compensatoire.
+#
+# Format :
+# - id: <identifiant du resultat (CVE, regle Semgrep, alerte ZAP)>
+#   tool: <outil tel qu'affiche par le seuil>
+#   reason: <justification>
+#   owner: <responsable>
+#   expires: <AAAA-MM-JJ>
+
+[]

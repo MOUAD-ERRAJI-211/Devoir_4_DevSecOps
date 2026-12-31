@@ -1,0 +1,495 @@
+# Pipeline DevSecOps (Devoir 4) : pipeline du Devoir 2 optimise + securite a chaque etape.
+#
+#   regles -> hygiene (pre-commit rejoue, gitleaks, messages)
+#          -> build (cache Maven) -> SCA Java (SBOM)      \
+#          -> SAST (Semgrep) / SCA npm / config (Trivy)    > seuil statique -> deploiement (recette) -> DAST (ZAP) -> seuil dynamique
+#          -> package (image) -> securite du conteneur    /
+#   puis : import DefectDojo (toujours) et notification (si un seuil ou l'hygiene echoue)
+#
+# Tous les jobs tournent sur le runner auto-heberge "inpt-devsecops-linux", chacun dans son propre conteneur.
+name: DevSecOps
+
+on:
+  push:
+    branches: [main, "feature/**", "fix/**"]
+    # 1b. Une modification de documentation seule ne relance pas le pipeline
+    paths-ignore: ["**.md", "report/**", "**.pdf", "postman/**"]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    # 1b. Scan complet chaque lundi a 03:00 UTC : detecte les nouvelles CVE meme sans nouveau commit
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      full-scan:
+        description: Lancer tous les scans de securite
+        type: boolean
+        default: true
+      deploy:
+        description: Deployer en recette meme hors de main
+        type: boolean
+        default: false
+
+# 1b. Une seule execution par PR (la plus recente annule les autres) ; sur main, les executions se suivent
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/mouad-erraji-211/devoir_4_devsecops
+
+jobs:
+  # ------------------------------------------------------------------
+  # 1b. REGLES AVANCEES : decide quels jobs lancer selon l'evenement,
+  #     les fichiers modifies et le message de commit.
+  # ------------------------------------------------------------------
+  rules:
+    name: Regles d'execution
+    runs-on: [self-hosted, linux, docker, devsecops]
+    container: ghcr.io/catthehacker/ubuntu:act-24.04
+    outputs:
+      base: ${{ steps.r.outputs.base }}
+      head: ${{ steps.r.outputs.head }}
+      security: ${{ steps.r.outputs.security }}
+      deploy: ${{ steps.r.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: r
+        name: Calculer les regles
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          BEFORE: ${{ github.event.before }}
+          FULL_SCAN: ${{ inputs.full-scan }}
+          FORCE_DEPLOY: ${{ inputs.deploy }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          HEAD_SHA="${PR_HEAD:-$GITHUB_SHA}"
+          if [ "$EVENT" = pull_request ]; then BASE="$PR_BASE"
+          elif [ "$EVENT" = push ] && [ -n "$BEFORE" ] && ! echo "$BEFORE" | grep -qE '^0+$' && git cat-file -e "$BEFORE" 2>/dev/null; then BASE="$BEFORE"
+          else BASE=$(git rev-parse "$HEAD_SHA~1" 2>/dev/null || git rev-list --max-parents=0 "$HEAD_SHA" | tail -1); fi
+          CHANGED=$(git diff --name-only "$BASE" "$HEAD_SHA")
+          MSG=$(git log --format=%B "$BASE..$HEAD_SHA")
+          has() { echo "$CHANGED" | grep -qE "$1" && echo true || echo false; }
+          CODE=$(has '^(src/|pom\.xml)'); DEPS=$(has '^(pom\.xml|web/package(-lock)?\.json|graphql-client/package(-lock)?\.json)')
+          DOCKER=$(has '^(Dockerfile|docker-compose\.yml|\.dockerignore)'); PIPE=$(has '^(\.github/|security/)')
+          RELEVANT=false; [ "$CODE$DEPS$DOCKER$PIPE" != falsefalsefalsefalse ] && RELEVANT=true
+
+          SECURITY=false; WHY="aucune regle ne demande de scan"
+          if [ "$EVENT" = schedule ]; then SECURITY=true; WHY="scan hebdomadaire programme"
+          elif [ "$EVENT" = workflow_dispatch ]; then SECURITY=$FULL_SCAN; WHY="lancement manuel (full-scan=$FULL_SCAN)"
+          elif [ "$EVENT" = pull_request ] && echo "$PR_LABELS" | grep -q '"security"'; then SECURITY=true; WHY="PR importante : label security"
+          elif [ "$EVENT" = pull_request ] && [ "$RELEVANT" = true ]; then SECURITY=true; WHY="PR vers main qui modifie code, dependances, image ou pipeline"
+          elif [ "$GITHUB_REF" = refs/heads/main ] && [ "$RELEVANT" = true ]; then SECURITY=true; WHY="push sur main qui modifie code, dependances, image ou pipeline"
+          elif echo "$MSG" | grep -qi '\[security\]'; then SECURITY=true; WHY="commit marque [security]"
+          elif [ "$EVENT" = push ]; then WHY="push sur une branche de travail : scans reserves aux PR, a main ou a [security]"; fi
+          # [skip security] est refuse sur main : la branche de production est toujours analysee
+          if echo "$MSG" | grep -qi '\[skip security\]' && [ "$GITHUB_REF" != refs/heads/main ] && [ "$EVENT" != pull_request ]; then
+            SECURITY=false; WHY="commit marque [skip security] (hors main)"; fi
+
+          DEPLOY=false
+          if [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then DEPLOY=true; fi
+          [ "$FORCE_DEPLOY" = true ] && DEPLOY=true
+
+          { echo "base=$BASE"; echo "head=$HEAD_SHA"; echo "security=$SECURITY"; echo "deploy=$DEPLOY"; } >> "$GITHUB_OUTPUT"
+          {
+            echo "## Regles d'execution"
+            echo "| Element | Valeur |"; echo "|---|---|"
+            echo "| Evenement | \`$EVENT\` sur \`$GITHUB_REF_NAME\` |"
+            echo "| Commits analyses | \`${BASE::7}..${HEAD_SHA::7}\` |"
+            echo "| Fichiers modifies | $(echo "$CHANGED" | grep -c . ) |"
+            echo "| Code / dependances / image / pipeline | $CODE / $DEPS / $DOCKER / $PIPE |"
+            echo "| **Scans de securite** | **$SECURITY** ($WHY) |"
+            echo "| **Deploiement** | **$DEPLOY** |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ------------------------------------------------------------------
+  # 2. HYGIENE : rejoue les hooks pre-commit dans le pipeline.
+  #    Un commit fait avec "git commit --no-verify" est detecte ici.
+  # ------------------------------------------------------------------
+  hygiene:
+    name: Hygiene des commits
+    needs: rules
+    runs-on: [self-hosted, linux, docker, devsecops]
+    container:
+      image: ghcr.io/catthehacker/ubuntu:act-24.04
+      options: -v /var/run/docker.sock:/var/run/docker.sock
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      BASE: ${{ needs.rules.outputs.base }}
+      HEAD: ${{ needs.rules.outputs.head }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Cache pre-commit et gitleaks
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/pre-commit
+            ~/.local/bin/gitleaks
+          key: hygiene-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: Installer pre-commit et gitleaks
+        run: |
+          python3 -m venv ~/.venv-pc && ~/.venv-pc/bin/pip install -q pre-commit
+          mkdir -p ~/.local/bin
+          if [ ! -x ~/.local/bin/gitleaks ]; then
+            cd /tmp && base=https://github.com/gitleaks/gitleaks/releases/download/v8.30.1
+            curl -sSfLO $base/gitleaks_8.30.1_linux_x64.tar.gz && curl -sSfLO $base/gitleaks_8.30.1_checksums.txt
+            grep " gitleaks_8.30.1_linux_x64.tar.gz$" gitleaks_8.30.1_checksums.txt | sha256sum -c -
+            tar -xzf gitleaks_8.30.1_linux_x64.tar.gz -C ~/.local/bin gitleaks
+          fi
+          echo "$HOME/.venv-pc/bin" >> "$GITHUB_PATH"; echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Verifier les commits ${{ needs.rules.outputs.base }}..${{ needs.rules.outputs.head }}
+        id: check
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          mkdir -p reports; FAIL=0
+          echo "## Hygiene des commits" >> "$GITHUB_STEP_SUMMARY"
+          # a) hooks pre-commit sur les fichiers modifies (lint, formatage, cles privees, gros fichiers)
+          if SKIP=gitleaks,conventional-pre-commit pre-commit run --from-ref "$BASE" --to-ref "$HEAD" --show-diff-on-failure > precommit.log 2>&1; then
+            echo "- hooks pre-commit : OK" >> "$GITHUB_STEP_SUMMARY"
+          else
+            FAIL=1; echo "- hooks pre-commit : **ECHEC**" >> "$GITHUB_STEP_SUMMARY"
+            { echo '```'; grep -E 'Failed|Passed|- hook id|^[^ ].*:[0-9]+:' precommit.log | head -40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          cat precommit.log
+          # b) secrets dans TOUT l'historique des commits pousses (valeurs masquees dans le rapport)
+          gitleaks git --log-opts="$BASE..$HEAD" --redact --report-format json --report-path reports/gitleaks.json --exit-code 0 .
+          LEAKS=$(python3 -c "import json;print(len(json.load(open('reports/gitleaks.json')) or []))")
+          if [ "$LEAKS" -gt 0 ]; then FAIL=1; echo "- gitleaks : **$LEAKS secret(s) detecte(s)**" >> "$GITHUB_STEP_SUMMARY"
+            python3 -c "import json;[print(f'  - {l[\"RuleID\"]} dans {l[\"File\"]}:{l[\"StartLine\"]} (commit {l[\"Commit\"][:7]})') for l in json.load(open('reports/gitleaks.json'))]" >> "$GITHUB_STEP_SUMMARY"
+          else echo "- gitleaks : aucun secret" >> "$GITHUB_STEP_SUMMARY"; fi
+          # c) messages de commit au format Conventional Commits
+          BAD=""
+          for c in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            s=$(git log -1 --format=%s "$c")
+            echo "$s" | grep -qE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|sec|revert)(\([a-z0-9-]+\))?!?: .+' || BAD="$BAD\n  - ${c::7} \"$s\""
+          done
+          if [ -n "$BAD" ]; then FAIL=1; printf -- "- messages de commit : **non conformes**$BAD\n" >> "$GITHUB_STEP_SUMMARY"
+          else echo "- messages de commit : OK" >> "$GITHUB_STEP_SUMMARY"; fi
+          echo "fail=$FAIL" >> "$GITHUB_OUTPUT"
+      - name: Conserver le rapport gitleaks
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: report-gitleaks
+          path: reports/gitleaks.json
+      - name: Signaler sur la pull request
+        if: steps.check.outputs.fail == '1' && github.event_name == 'pull_request'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number,
+              body: `### Hygiene : commit(s) non conforme(s)\nLes verifications pre-commit rejouees par le pipeline ont echoue (hook contourne avec \`--no-verify\` ?).\nLa fusion est bloquee tant que les commits ne sont pas corriges. Detail : ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}` });
+      - name: Bloquer le pipeline
+        if: steps.check.outputs.fail == '1'
+        run: |
+          echo "Commit(s) non conforme(s) : le pipeline est arrete."
+          exit 1
+
+  # ------------------------------------------------------------------
+  # BUILD (workflow reutilisable, cache Maven) puis analyses statiques
+  # ------------------------------------------------------------------
+  build:
+    name: Build
+    needs: hygiene
+    uses: ./.github/workflows/_maven-build.yml
+    with:
+      use-cache: true
+      label: build
+
+  sast:
+    name: SAST (Semgrep)
+    needs: [rules, hygiene]
+    if: needs.rules.outputs.security == 'true'
+    runs-on: [self-hosted, linux, docker, devsecops]
+    container: ghcr.io/catthehacker/ubuntu:act-24.04
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Cache Semgrep
+        uses: actions/cache@v6
+        with:
+          path: ~/.venv-semgrep
+          key: semgrep-1.190.0
+      - name: Installer Semgrep
+        run: |
+          [ -x ~/.venv-semgrep/bin/semgrep ] || { python3 -m venv ~/.venv-semgrep && ~/.venv-semgrep/bin/pip install -q semgrep==1.190.0; }
+          echo "$HOME/.venv-semgrep/bin" >> "$GITHUB_PATH"
+      - name: Analyser le code source (sans executer l'application)
+        run: |
+          mkdir -p reports
+          semgrep scan --metrics=off \
+            --config p/java --config p/owasp-top-ten --config p/javascript --config p/secrets \
+            --exclude codegen --exclude docs --exclude 'src/test' \
+            --json --output reports/semgrep.json --sarif-output reports/semgrep.sarif || true
+          python3 -c "import json;r=json.load(open('reports/semgrep.json'))['results'];print(len(r),'resultat(s)');[print(' ',x['extra']['severity'],x['check_id'].split('.')[-1],x['path'],x['start']['line']) for x in r]"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: report-semgrep
+          path: reports/
+      - name: Publier dans l'onglet Security
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: reports/semgrep.sarif
+          category: semgrep
+
+  sca-java:
+    name: SCA Java
+    needs: [rules, build]
+    if: needs.rules.outputs.security == 'true'
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/_trivy.yml
+    with:
+      name: trivy-sbom
+      scan-type: sbom
+      artifact: build-build
+      target: target-artifact/bom.json
+
+  sca-npm:
+    name: SCA npm
+    needs: [rules, hygiene]
+    if: needs.rules.outputs.security == 'true'
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/_trivy.yml
+    with:
+      name: trivy-fs
+      scan-type: fs
+      target: .
+      args: --scanners vuln --skip-dirs codegen --skip-files pom.xml
+
+  config-scan:
+    name: Config IaC
+    needs: [rules, hygiene]
+    if: needs.rules.outputs.security == 'true'
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/_trivy.yml
+    with:
+      name: trivy-config
+      scan-type: config
+      target: .
+      args: --skip-dirs codegen,web,graphql-client,runner
+
+  # ------------------------------------------------------------------
+  # PACKAGE : image Docker construite sur la machine du runner
+  # (cache des couches Docker local), publiee seulement si on deploie.
+  # ------------------------------------------------------------------
+  package:
+    name: Package (image)
+    needs: [rules, build]
+    runs-on: [self-hosted, linux, docker, devsecops]
+    container:
+      image: ghcr.io/catthehacker/ubuntu:act-24.04
+      options: -v /var/run/docker.sock:/var/run/docker.sock
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Construire l'image
+        run: |
+          start=$(date +%s)
+          docker build --build-arg GIT_SHA=${{ github.sha }} -t $IMAGE:${{ github.sha }} -t $IMAGE:latest .
+          echo "### Image \`$IMAGE:${{ github.sha }}\` construite en $(( $(date +%s)-start )) s" >> "$GITHUB_STEP_SUMMARY"
+          docker image ls $IMAGE:${{ github.sha }}
+
+  container-scan:
+    name: Securite du conteneur
+    needs: [rules, package]
+    if: needs.rules.outputs.security == 'true'
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/_trivy.yml
+    with:
+      name: trivy-image
+      scan-type: image
+      target: ghcr.io/mouad-erraji-211/devoir_4_devsecops:${{ github.sha }}
+      args: --scanners vuln
+
+  # ------------------------------------------------------------------
+  # 4b. SEUIL STATIQUE : bloque le deploiement si CVSS > 5
+  # ------------------------------------------------------------------
+  gate-static:
+    name: Seuil statique
+    needs: [rules, hygiene, sast, sca-java, sca-npm, config-scan, container-scan]
+    if: always() && needs.rules.outputs.security == 'true' && needs.hygiene.result == 'success'
+    uses: ./.github/workflows/_security-gate.yml
+    with:
+      stage: static
+      reports: report-*
+
+  deploy:
+    name: Deploiement (recette)
+    needs: [rules, package, gate-static]
+    if: >-
+      always() && needs.rules.outputs.deploy == 'true' && needs.package.result == 'success' &&
+      (needs.gate-static.result == 'success' || needs.gate-static.result == 'skipped')
+    runs-on: [self-hosted, linux, docker, devsecops]
+    environment: recette
+    container:
+      image: ghcr.io/catthehacker/ubuntu:act-24.04
+      options: -v /var/run/docker.sock:/var/run/docker.sock --add-host=host.docker.internal:host-gateway
+    permissions:
+      contents: read
+      packages: write
+    env:
+      API_IMAGE: ghcr.io/mouad-erraji-211/devoir_4_devsecops:${{ github.sha }}
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Publier l'image validee sur ghcr.io
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push $API_IMAGE && docker push $IMAGE:latest
+          docker logout ghcr.io
+      - name: Lancer l'API et PostgreSQL (Docker Compose)
+        run: |
+          docker compose up -d --remove-orphans --wait --wait-timeout 180 || { docker compose logs api; exit 1; }
+          docker compose ps
+      - name: Verifier la version deployee
+        run: |
+          for i in $(seq 1 30); do
+            curl -s -o /tmp/root.json http://host.docker.internal:8091/ || true
+            v=$(python3 -c "import json;print(json.load(open('/tmp/root.json'))['version'])" 2>/dev/null || true)
+            [ "$v" = "${{ github.sha }}" ] && echo "API deployee : $v" && echo "### Recette : http://localhost:8091 repond avec \`${v::7}\`" >> "$GITHUB_STEP_SUMMARY" && exit 0
+            sleep 3
+          done
+          echo "L'API ne repond pas avec la version attendue"; exit 1
+
+  # ------------------------------------------------------------------
+  # 3. DAST : OWASP ZAP attaque l'API deployee a partir de sa
+  #    specification OpenAPI (injections, en-tetes, divulgations...).
+  # ------------------------------------------------------------------
+  dast:
+    name: DAST (OWASP ZAP)
+    needs: [rules, deploy]
+    if: always() && needs.deploy.result == 'success' && needs.rules.outputs.security == 'true'
+    runs-on: [self-hosted, linux, docker, devsecops]
+    container:
+      image: ghcr.io/catthehacker/ubuntu:act-24.04
+      options: -v /var/run/docker.sock:/var/run/docker.sock
+    steps:
+      - name: Scan de l'API en cours d'execution
+        run: |
+          NAME=zap-${{ github.run_id }}
+          # ZAP rejoint le reseau Docker de l'application et attaque http://api:8080
+          docker run --name $NAME --user root --network devsecops_default ghcr.io/zaproxy/zaproxy:2.17.1 \
+            sh -c "mkdir -p /zap/wrk && zap-api-scan.py -t http://api:8080/v3/api-docs -f openapi \
+                   -J zap.json -x zap.xml -r zap.html -I -T 10" | tail -n 60
+          mkdir -p reports
+          for f in zap.json zap.xml zap.html; do docker cp $NAME:/zap/wrk/$f reports/$f; done
+          docker rm $NAME
+      - uses: actions/upload-artifact@v7
+        with:
+          name: report-zap
+          path: reports/
+
+  gate-dynamic:
+    name: Seuil dynamique
+    needs: [dast]
+    if: always() && needs.dast.result == 'success'
+    uses: ./.github/workflows/_security-gate.yml
+    with:
+      stage: dynamic
+      reports: report-zap
+
+  # ------------------------------------------------------------------
+  # 4a. CENTRALISATION dans DefectDojo (meme si un seuil a echoue)
+  # ------------------------------------------------------------------
+  defectdojo:
+    name: DefectDojo
+    needs: [rules, gate-static, gate-dynamic]
+    if: always() && needs.rules.outputs.security == 'true'
+    uses: ./.github/workflows/_defectdojo.yml
+    with:
+      engagement: Pipeline GitHub Actions
+    secrets:
+      DEFECTDOJO_TOKEN: ${{ secrets.DEFECTDOJO_TOKEN }}
+
+  # ------------------------------------------------------------------
+  # 4d. NOTIFICATION : issue GitHub assignee au proprietaire du depot
+  #     (GitHub l'envoie aussi par e-mail) quand un seuil ou l'hygiene echoue.
+  # ------------------------------------------------------------------
+  notify:
+    name: Notification
+    needs: [rules, hygiene, gate-static, gate-dynamic, defectdojo]
+    if: always() && (needs.hygiene.result == 'failure' || needs.gate-static.result == 'failure' || needs.gate-dynamic.result == 'failure')
+    runs-on: [self-hosted, linux, docker, devsecops]
+    container: ghcr.io/catthehacker/ubuntu:act-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          pattern: gate-*
+          path: gates
+          merge-multiple: true
+      - name: Ouvrir ou mettre a jour l'issue d'alerte
+        uses: actions/github-script@v9
+        env:
+          HYGIENE: ${{ needs.hygiene.result }}
+          DD_URL: http://localhost:8088
+        with:
+          script: |
+            const fs = require('fs');
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const ref = process.env.GITHUB_REF_NAME, sha = context.sha.slice(0, 7);
+            let lines = [], critical = 0, high = 0;
+            for (const stage of ['static', 'dynamic']) {
+              const f = `gates/gate-${stage}.json`;
+              if (!fs.existsSync(f)) continue;
+              const g = JSON.parse(fs.readFileSync(f, 'utf8'));
+              if (g.passed) continue;
+              critical += g.blocking.filter(b => b.score >= 9).length;
+              high += g.blocking.filter(b => b.score < 9).length;
+              lines.push(`#### Seuil ${stage} (CVSS > ${g.threshold}) : ${g.blocking.length} resultat(s) bloquant(s)`);
+              lines.push('| Outil | Id | Severite | Score | Detail |', '|---|---|---|---:|---|');
+              for (const b of g.blocking.sort((a, c) => c.score - a.score).slice(0, 15))
+                lines.push(`| ${b.tool} | ${b.id} | ${b.severity} | ${b.score} | ${b.title.replace(/\|/g, '/')} |`);
+              if (g.blocking.length > 15) lines.push(`| ... | ${g.blocking.length - 15} autre(s) | | | |`);
+            }
+            if (process.env.HYGIENE === 'failure')
+              lines.push('#### Hygiene : commit(s) non conforme(s)', 'Secret, fichier non formate ou message de commit invalide (hooks pre-commit contournes).');
+            const kind = process.env.HYGIENE === 'failure' && !critical && !high ? 'Commit non conforme' : 'Vulnerabilites critiques ou importantes';
+            const title = `[Securite] ${kind} sur ${ref}`;
+            const body = [`Le pipeline DevSecOps a ete **arrete** (commit \`${sha}\`, branche \`${ref}\`).`,
+              `Critiques (score >= 9) : **${critical}** · importantes (5 < score < 9) : **${high}**`, '', ...lines, '',
+              `- Execution : ${run}`, `- DefectDojo : ${process.env.DD_URL} (produit "ML Model Registry API")`,
+              `- Procedure : corriger, ou documenter une acceptation de risque dans \`security/risk-acceptance.yml\`.`].join('\n');
+            for (const [name, color] of [['security', 'b60205'], ['devsecops', '5319e7']])
+              await github.rest.issues.createLabel({ ...context.repo, name, color }).catch(() => {});
+            const open = await github.rest.issues.listForRepo({ ...context.repo, state: 'open', labels: 'security' });
+            const same = open.data.find(i => i.title === title);
+            if (same) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: same.number, body });
+              core.notice(`Issue #${same.number} mise a jour`);
+            } else {
+              const i = await github.rest.issues.create({ ...context.repo, title, body,
+                labels: ['security', 'devsecops'], assignees: [context.repo.owner] });
+              core.notice(`Issue #${i.data.number} creee`);
+            }

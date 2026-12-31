@@ -1,0 +1,16 @@
+# Complement du SCA (Devoir 4, 4c) : propose chaque semaine des PR de mise a jour des dependances.
+# Chaque PR passe par le pipeline DevSecOps (scans + seuil) avant fusion.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: npm
+    directory: /web
+    schedule: {interval: weekly}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: weekly}

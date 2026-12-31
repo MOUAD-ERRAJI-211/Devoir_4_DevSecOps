@@ -1,0 +1,50 @@
+# Workflow reutilisable (Devoir 4, 4b) : seuil bloquant.
+# Agrege les rapports demandes, applique security/gate.py (CVSS > seuil ou severite equivalente)
+# en tenant compte des risques acceptes (security/risk-acceptance.yml). Echoue si un resultat depasse le seuil.
+name: _security-gate
+
+on:
+  workflow_call:
+    inputs:
+      stage:
+        description: static (avant deploiement) ou dynamic (apres DAST)
+        type: string
+        required: true
+      reports:
+        description: Motif des artefacts a lire (ex. report-*)
+        type: string
+        default: report-*
+      threshold:
+        type: string
+        default: "5.0"
+    outputs:
+      passed:
+        value: ${{ jobs.gate.outputs.passed }}
+
+jobs:
+  gate:
+    name: Seuil CVSS > ${{ inputs.threshold }} (${{ inputs.stage }})
+    runs-on: [self-hosted, linux, docker, devsecops]
+    container:
+      image: ghcr.io/catthehacker/ubuntu:act-24.04
+    outputs:
+      passed: ${{ steps.gate.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ${{ inputs.reports }}
+          path: reports
+          merge-multiple: true
+      - name: Appliquer le seuil
+        id: gate
+        env:
+          STAGE: ${{ inputs.stage }}
+          THRESHOLD: ${{ inputs.threshold }}
+        run: python3 security/gate.py --stage "$STAGE" --threshold "$THRESHOLD" --reports reports --summary "gate-$STAGE.json"
+      - name: Conserver la synthese (utilisee par la notification)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gate-${{ inputs.stage }}
+          path: gate-${{ inputs.stage }}.json

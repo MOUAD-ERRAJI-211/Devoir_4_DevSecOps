@@ -1,0 +1,41 @@
+# Banc d'essai du cache (Devoir 4, 1c) : meme build Maven, sans puis avec cache des dependances.
+# Lance a la main (onglet Actions > Cache benchmark > Run workflow). Chaque job demarre dans un
+# conteneur neuf : sans cache, Maven telecharge toutes les dependances depuis Maven Central.
+name: Cache benchmark
+
+on:
+  workflow_dispatch:
+
+jobs:
+  sans-cache:
+    uses: ./.github/workflows/_maven-build.yml
+    with:
+      use-cache: false
+      label: sans-cache
+
+  avec-cache:
+    needs: sans-cache          # l'un apres l'autre : pas de concurrence sur le reseau ni le CPU
+    uses: ./.github/workflows/_maven-build.yml
+    with:
+      use-cache: true
+      label: avec-cache
+
+  comparaison:
+    needs: [sans-cache, avec-cache]
+    runs-on: [self-hosted, linux, docker, devsecops]
+    container: ghcr.io/catthehacker/ubuntu:act-24.04
+    steps:
+      - name: Comparer les durees
+        env:
+          COLD: ${{ needs.sans-cache.outputs.duration }}
+          WARM: ${{ needs.avec-cache.outputs.duration }}
+          HIT: ${{ needs.avec-cache.outputs.cache-hit }}
+        run: |
+          GAIN=$(( (COLD - WARM) * 100 / COLD ))
+          {
+            echo "## Duree de la commande Maven (verify + SBOM)"
+            echo "| Configuration | Duree |"; echo "|---|---:|"
+            echo "| Sans cache | ${COLD} s |"
+            echo "| Avec cache (cle exacte : ${HIT:-false}) | ${WARM} s |"
+            echo "| **Gain** | **${GAIN} %** |"
+          } | tee -a "$GITHUB_STEP_SUMMARY"

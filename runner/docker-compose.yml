@@ -1,0 +1,33 @@
+# Runner GitHub Actions auto-heberge (Linux) execute dans un conteneur Docker.
+# - Les jobs du pipeline tournent eux-memes dans des conteneurs (cle "container:" des jobs),
+#   lances sur le Docker de la machine grace au socket /var/run/docker.sock.
+# - Le dossier de travail est monte au meme chemin dans la VM Docker et dans le runner,
+#   condition pour que les conteneurs des jobs voient le code recupere.
+# - restart: unless-stopped : le runner redemarre avec Docker Desktop.
+#
+# Premiere inscription (le jeton d'inscription est temporaire et n'est jamais ecrit dans le depot) :
+#   RUNNER_TOKEN=$(gh api -X POST repos/<owner>/<repo>/actions/runners/registration-token --jq .token) \
+#   docker compose -f runner/docker-compose.yml up -d
+name: gha-runner
+
+services:
+  runner:
+    image: myoung34/github-runner:ubuntu-noble
+    environment:
+      REPO_URL: https://github.com/MOUAD-ERRAJI-211/Devoir_4_DevSecOps
+      RUNNER_NAME: inpt-devsecops-linux
+      RUNNER_TOKEN: ${RUNNER_TOKEN:-}
+      RUNNER_SCOPE: repo
+      LABELS: linux,docker,devsecops
+      RUNNER_WORKDIR: /tmp/gha-runner/work
+      # conserve l'inscription entre deux redemarrages (pas besoin d'un nouveau jeton)
+      CONFIGURED_ACTIONS_RUNNER_FILES_DIR: /runner-config
+      DISABLE_AUTO_UPDATE: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /tmp/gha-runner:/tmp/gha-runner
+      - runner-config:/runner-config
+    restart: unless-stopped
+
+volumes:
+  runner-config:

@@ -1,0 +1,76 @@
+# Workflow reutilisable (Devoir 4, 1d) : compilation, tests et SBOM Maven.
+# Appele par le pipeline principal et par le banc d'essai du cache (cache-benchmark.yml).
+name: _maven-build
+
+on:
+  workflow_call:
+    inputs:
+      use-cache:
+        description: Restaurer et sauvegarder le depot Maven local (~/.m2/repository)
+        type: boolean
+        default: true
+      label:
+        description: Libelle affiche dans le resume (ex. "avec cache")
+        type: string
+        default: build
+    outputs:
+      duration:
+        description: Duree de la commande Maven en secondes
+        value: ${{ jobs.maven.outputs.duration }}
+      cache-hit:
+        value: ${{ jobs.maven.outputs.cache-hit }}
+
+jobs:
+  maven:
+    name: Maven (${{ inputs.label }})
+    runs-on: [self-hosted, linux, docker, devsecops]
+    # Le job s'execute dans un conteneur : JDK 17 + Maven, rien n'est installe sur la machine du runner
+    container:
+      image: maven:3.9-eclipse-temurin-17
+    outputs:
+      duration: ${{ steps.mvn.outputs.duration }}
+      cache-hit: ${{ steps.cache.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # 1c. Cache des dependances : la cle change seulement quand pom.xml change
+      - name: Restaurer le cache Maven
+        id: cache
+        if: inputs.use-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: /root/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('pom.xml') }}
+          restore-keys: maven-${{ runner.os }}-
+
+      - name: Compiler, tester, produire le jar et le SBOM CycloneDX
+        id: mvn
+        env:
+          # les entrees passent par l'environnement, jamais interpolees dans le script (injection de commande)
+          LABEL: ${{ inputs.label }}
+          CACHE_STATE: ${{ inputs.use-cache && (steps.cache.outputs.cache-hit == 'true' && 'restaure (exact)' || 'restaure partiel ou vide') || 'desactive' }}
+        run: |
+          start=$(date +%s)
+          mvn -B -ntp -Dmaven.repo.local=/root/.m2/repository verify \
+              org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom -DoutputFormat=json -DoutputName=bom
+          end=$(date +%s)
+          echo "duration=$((end-start))" >> "$GITHUB_OUTPUT"
+          echo "### Maven ($LABEL) : $((end-start)) s, cache $CACHE_STATE" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sauvegarder le cache Maven
+        if: inputs.use-cache && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: /root/.m2/repository
+          key: maven-${{ runner.os }}-${{ hashFiles('pom.xml') }}
+
+      - name: Conserver le jar, le SBOM et les rapports de tests
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-${{ inputs.label }}
+          path: |
+            target/*.jar
+            target/bom.json
+            target/surefire-reports/
+          retention-days: 7

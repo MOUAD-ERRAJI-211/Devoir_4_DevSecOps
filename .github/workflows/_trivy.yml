@@ -1,0 +1,105 @@
+# Workflow reutilisable (Devoir 4, 1d) : un seul job generique pour tous les scans Trivy.
+#   scan-type sbom   -> SCA des dependances Java (SBOM CycloneDX produit par Maven)
+#   scan-type fs     -> SCA des dependances npm (web/, graphql-client/)
+#   scan-type image  -> securite du conteneur (paquets de l'OS et bibliotheques de l'image)
+#   scan-type config -> mauvaises configurations (Dockerfile, docker-compose)
+name: _trivy
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: Nom du rapport (trivy-sbom, trivy-fs, trivy-image, trivy-config)
+        type: string
+        required: true
+      scan-type:
+        type: string
+        required: true
+      target:
+        type: string
+        required: true
+      args:
+        type: string
+        default: ""
+      artifact:
+        description: Artefact a telecharger avant le scan (ex. le SBOM du build)
+        type: string
+        default: ""
+
+env:
+  TRIVY_VERSION: "0.77.0"
+
+jobs:
+  scan:
+    name: ${{ inputs.name }}
+    runs-on: [self-hosted, linux, docker, devsecops]
+    container:
+      image: ghcr.io/catthehacker/ubuntu:act-24.04
+      # acces au Docker de la machine pour analyser l'image construite par le job "package"
+      options: -v /var/run/docker.sock:/var/run/docker.sock
+    permissions:
+      contents: read
+      security-events: write   # publication SARIF dans l'onglet Security de GitHub
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Telecharger ${{ inputs.artifact }}
+        if: inputs.artifact != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.artifact }}
+          path: target-artifact
+
+      # 1c. Cache : binaire Trivy et base de vulnerabilites (~70 Mo), renouvelee chaque jour
+      - name: Date du jour (cle de cache de la base)
+        id: day
+        run: echo "day=$(date +%F)" >> "$GITHUB_OUTPUT"
+      - name: Cache Trivy
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/trivy
+            ~/.local/bin/trivy
+          key: trivy-${{ env.TRIVY_VERSION }}-${{ steps.day.outputs.day }}
+          restore-keys: trivy-${{ env.TRIVY_VERSION }}-
+
+      - name: Installer Trivy ${{ env.TRIVY_VERSION }} (archive officielle, somme SHA-256 verifiee)
+        run: |
+          mkdir -p ~/.local/bin
+          if [ ! -x ~/.local/bin/trivy ]; then
+            cd /tmp
+            base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+            curl -sSfLO "$base/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+            curl -sSfLO "$base/trivy_${TRIVY_VERSION}_checksums.txt"
+            grep " trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz$" "trivy_${TRIVY_VERSION}_checksums.txt" | sha256sum -c -
+            tar -xzf "trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -C ~/.local/bin trivy
+          fi
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Scan ${{ inputs.scan-type }} de ${{ inputs.target }}
+        env:
+          NAME: ${{ inputs.name }}
+          SCAN_TYPE: ${{ inputs.scan-type }}
+          TARGET: ${{ inputs.target }}
+          ARGS: ${{ inputs.args }}
+        run: |
+          mkdir -p reports
+          # Le scan ne fait jamais echouer ce job : la decision appartient au job "seuil de securite"
+          # shellcheck disable=SC2086 # ARGS contient plusieurs options
+          trivy "$SCAN_TYPE" --format json --output "reports/$NAME.json" --exit-code 0 $ARGS "$TARGET"
+          trivy convert --format sarif --output "reports/$NAME.sarif" "reports/$NAME.json"
+          trivy convert --format table "reports/$NAME.json" | tail -n 40
+
+      - name: Conserver le rapport
+        uses: actions/upload-artifact@v7
+        with:
+          name: report-${{ inputs.name }}
+          path: reports/
+          retention-days: 30
+
+      - name: Publier dans l'onglet Security (code scanning)
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: reports/${{ inputs.name }}.sarif
+          category: ${{ inputs.name }}
