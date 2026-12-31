@@ -28,6 +28,8 @@ on:
 
 env:
   TRIVY_VERSION: "0.77.0"
+  TRIVY_CACHE_DIR: /opt/trivy-cache
+  TRIVY_TIMEOUT: 20m
 
 # Les jobs tournent dans des conteneurs : sans cette ligne, GitHub utiliserait "sh" et non bash
 defaults:
@@ -41,7 +43,7 @@ jobs:
     container:
       image: ghcr.io/catthehacker/ubuntu:act-24.04
       # acces au Docker de la machine pour analyser l'image construite par le job "package"
-      options: -v /var/run/docker.sock:/var/run/docker.sock
+      options: -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/opt/trivy-cache
     steps:
       - uses: actions/checkout@v7
 
@@ -52,31 +54,22 @@ jobs:
           name: ${{ inputs.artifact }}
           path: target-artifact
 
-      # 1c. Cache : binaire Trivy et base de vulnerabilites (~70 Mo), renouvelee chaque jour
-      - name: Date du jour (cle de cache de la base)
-        id: day
-        run: echo "day=$(date +%F)" >> "$GITHUB_OUTPUT"
-      - name: Cache Trivy
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cache/trivy
-            /opt/bin/trivy
-          key: trivy-v2-${{ env.TRIVY_VERSION }}-${{ steps.day.outputs.day }}
-          restore-keys: trivy-v2-${{ env.TRIVY_VERSION }}-
-
+      # 1c. Cache : le binaire et les bases Trivy (vulnerabilites ~150 Mo, Java ~1 Go) restent dans un volume
+      # Docker de la machine du runner, partage par tous les jobs : telecharges une fois, reutilises ensuite.
       - name: Installer Trivy ${{ env.TRIVY_VERSION }} (archive officielle, somme SHA-256 verifiee)
         run: |
-          mkdir -p /opt/bin   # dans le conteneur : le dossier personnel monte par le runner est en noexec
-          if [ ! -x /opt/bin/trivy ]; then
+          mkdir -p "$TRIVY_CACHE_DIR/bin"
+          if [ ! -x "$TRIVY_CACHE_DIR/bin/trivy-$TRIVY_VERSION" ]; then
             cd /tmp
             base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
             curl -sSfLO "$base/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
             curl -sSfLO "$base/trivy_${TRIVY_VERSION}_checksums.txt"
             grep " trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz$" "trivy_${TRIVY_VERSION}_checksums.txt" | sha256sum -c -
-            tar -xzf "trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" -C /opt/bin trivy
+            tar -xzf "trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" trivy
+            mv trivy "$TRIVY_CACHE_DIR/bin/trivy-$TRIVY_VERSION"
           fi
-          echo "/opt/bin" >> "$GITHUB_PATH"
+          ln -sf "$TRIVY_CACHE_DIR/bin/trivy-$TRIVY_VERSION" /usr/local/bin/trivy
+          ls -lh "$TRIVY_CACHE_DIR" "$TRIVY_CACHE_DIR/db" 2>/dev/null | head -8 || true
 
       - name: Scan ${{ inputs.scan-type }} de ${{ inputs.target }}
         env:
