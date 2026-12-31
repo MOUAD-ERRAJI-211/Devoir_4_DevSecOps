@@ -17,6 +17,7 @@ repos:
       - id: detect-private-key          # cles privees (PEM, SSH)
       - id: check-added-large-files     # pas de binaire lourd (> 500 ko)
         args: [--maxkb=500]
+        exclude: ^DEVSECOPS_ERRAJI_LAHDER\.pdf$   # seule exception : le rapport PDF demande comme livrable
       - id: check-merge-conflict        # marqueurs <<<<<<< oublies
       - id: check-yaml                  # syntaxe des workflows et du compose
         args: [--allow-multiple-documents]
